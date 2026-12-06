@@ -78,11 +78,9 @@ export class SafepayGateway implements PaymentGateway {
       entry_mode: 'raw',
       currency: input.payment.currency,
       amount: input.payment.amount,
+      // Safepay rejects any meta key other than order_id with a 500.
       metadata: {
         order_id: input.reservation.id,
-        reservation_id: input.reservation.id,
-        user_id: input.user.id,
-        spot_id: input.reservation.spotId,
       },
       include_fees: false,
     });
