@@ -2,6 +2,8 @@
 
 Node.js, Express 5 and TypeScript REST API for the ParkMate Flutter app. Data is stored in Supabase PostgreSQL, holds and payments are handled server-side, and the API is designed to run on Vercel.
 
+Production API: https://parkmate-api.vercel.app — deployed from the `Parkmate` GitHub repository with Root Directory `backend`.
+
 ## What it does
 
 - Email/password registration and login with bcrypt hashes and JWT access tokens.
