@@ -1,10 +1,12 @@
+import express from 'express';
 import { config } from './config.js';
 import { createApp } from './create-app.js';
 
-const { app, repository } = createApp();
+// Vercel's Express preset requires the entry file to import express and
+// either export the app or listen; the listener below is for local runs.
+const app = express();
+const { repository } = createApp({ app });
 
-// Vercel's Express preset runs the default export as a single function;
-// the port listener is only for local `npm run dev` / `npm start`.
 if (!process.env.VERCEL) {
   const server = app.listen(config.port, () => {
     console.log(

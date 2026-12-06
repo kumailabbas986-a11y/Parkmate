@@ -35,6 +35,7 @@ export interface AppDependencies {
   gateway?: PaymentGateway;
   jwtSecret?: string;
   holdMinutes?: number;
+  app?: express.Express;
 }
 
 export function createApp(dependencies: AppDependencies = {}) {
@@ -50,7 +51,7 @@ export function createApp(dependencies: AppDependencies = {}) {
     currency: config.currency,
   });
 
-  const app = express();
+  const app = dependencies.app ?? express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(
