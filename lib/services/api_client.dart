@@ -151,10 +151,13 @@ class ApiClient {
     return parsed;
   }
 
+  String get _spotsPath =>
+      _currentUser?.role == 'provider' ? '/api/provider/spots' : '/api/spots';
+
   Future<ParkingSpot> createSpot(ParkingSpotDraft draft) async {
     final json = await _request(
       'POST',
-      '/api/spots',
+      _spotsPath,
       auth: true,
       body: draft.toJson(),
     );
@@ -166,7 +169,7 @@ class ApiClient {
   Future<ParkingSpot> updateSpot(String id, ParkingSpotDraft draft) async {
     final json = await _request(
       'PATCH',
-      '/api/spots/$id',
+      '$_spotsPath/$id',
       auth: true,
       body: draft.toJson(),
     );
@@ -176,8 +179,91 @@ class ApiClient {
   }
 
   Future<void> deleteSpot(String id) async {
-    await _request('DELETE', '/api/spots/$id', auth: true);
+    await _request('DELETE', '$_spotsPath/$id', auth: true);
     _spotsCache = _spotsCache?.where((spot) => spot.id != id).toList();
+  }
+
+  Future<List<AdminUser>> fetchAdminProviders() async {
+    final json = await _request('GET', '/api/admin/providers', auth: true);
+    final providers = json['providers'] as List<dynamic>? ?? const [];
+    return providers
+        .map((item) => AdminUser.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<AdminUser> createProviderAccount({
+    required String name,
+    required String email,
+    required String password,
+    required String university,
+  }) async {
+    final json = await _request(
+      'POST',
+      '/api/admin/providers',
+      auth: true,
+      body: {
+        'name': name.trim(),
+        'email': email.trim(),
+        'password': password,
+        'university': university,
+      },
+    );
+    return AdminUser.fromJson(json['provider'] as Map<String, dynamic>);
+  }
+
+  Future<List<ParkingSpot>> fetchProviderSpots() async {
+    final json = await _request('GET', '/api/provider/spots', auth: true);
+    final spots = json['spots'] as List<dynamic>? ?? const [];
+    return spots
+        .map((item) => ParkingSpot.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<List<AdminBooking>> fetchProviderReservations() async {
+    final json = await _request(
+      'GET',
+      '/api/provider/reservations',
+      auth: true,
+    );
+    final reservations = json['reservations'] as List<dynamic>? ?? const [];
+    return reservations
+        .map((item) => AdminBooking.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<List<AdminPayment>> fetchProviderPayments() async {
+    final json = await _request('GET', '/api/provider/payments', auth: true);
+    final payments = json['payments'] as List<dynamic>? ?? const [];
+    return payments
+        .map((item) => AdminPayment.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<AdminOverview> fetchProviderSummary() async {
+    final json = await _request('GET', '/api/provider/summary', auth: true);
+    return AdminOverview.fromJson(json['summary'] as Map<String, dynamic>);
+  }
+
+  Future<Reservation> approveReservation(String reservationId) async {
+    final json = await _request(
+      'POST',
+      '/api/provider/reservations/$reservationId/approve',
+      auth: true,
+    );
+    return Reservation.fromJson(json['reservation'] as Map<String, dynamic>);
+  }
+
+  Future<Reservation> rejectReservation(
+    String reservationId,
+    String reason,
+  ) async {
+    final json = await _request(
+      'POST',
+      '/api/provider/reservations/$reservationId/reject',
+      auth: true,
+      body: {'reason': reason.trim()},
+    );
+    return Reservation.fromJson(json['reservation'] as Map<String, dynamic>);
   }
 
   void _cacheSpot(ParkingSpot spot) {

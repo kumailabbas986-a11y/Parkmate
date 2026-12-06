@@ -19,6 +19,7 @@ import { ParkingService } from './services/parking.js';
 import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
 import { paymentsRouter, paymentReturnRouter } from './routes/payments.js';
+import { providerRouter } from './routes/provider.js';
 import { reservationsRouter } from './routes/reservations.js';
 import { spotsRouter } from './routes/spots.js';
 import { webhookRouter } from './routes/webhooks.js';
@@ -101,6 +102,7 @@ export function createApp(dependencies: AppDependencies = {}) {
 
   app.use('/api/auth', authRouter(auth));
   app.use('/api/admin', adminRouter(repository, auth));
+  app.use('/api/provider', providerRouter(repository, auth, parking));
   app.use('/api/spots', spotsRouter(repository, auth));
   app.use('/api/reservations', reservationsRouter(parking, auth));
   app.use('/api/payments/return', paymentReturnRouter());

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/parking_spot.dart';
+import '../models/reservation.dart';
 import '../services/api_client.dart';
 import '../theme/app_theme.dart';
 import 'checkout_screen.dart';
@@ -41,6 +42,12 @@ class _ParkingSpotDetailsScreenState extends State<ParkingSpotDetailsScreen> {
         hours: options.hours,
       );
       if (!mounted) return;
+      if (reservation.isPendingApproval) {
+        await _showAwaitingApproval(reservation);
+        if (!mounted) return;
+        Navigator.of(context).pop(true);
+        return;
+      }
       final completed = await Navigator.of(context).push<bool>(
         MaterialPageRoute<bool>(
           builder: (_) => CheckoutScreen(
@@ -58,6 +65,29 @@ class _ParkingSpotDetailsScreenState extends State<ParkingSpotDetailsScreen> {
     } finally {
       if (mounted) setState(() => _reserving = false);
     }
+  }
+
+  Future<void> _showAwaitingApproval(Reservation reservation) {
+    final university = reservation.spot?.university ?? spot.university;
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.schedule_send_rounded, color: AppColors.teal),
+        title: const Text('Request sent'),
+        content: Text(
+          'Your booking request ${university == null ? '' : 'for $university '}'
+          'is waiting for the campus provider to approve it. '
+          'You can pay from My reservations once it is approved.',
+          style: const TextStyle(fontSize: 13, height: 1.5),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Got it'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override

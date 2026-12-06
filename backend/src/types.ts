@@ -1,4 +1,4 @@
-export type UserRole = 'driver' | 'admin';
+export type UserRole = 'driver' | 'provider' | 'admin';
 
 export interface User {
   id: string;
@@ -6,6 +6,7 @@ export interface User {
   email: string;
   passwordHash: string;
   role: UserRole;
+  university: string | null;
   createdAt: Date;
 }
 
@@ -14,6 +15,7 @@ export interface PublicUser {
   name: string;
   email: string;
   role: UserRole;
+  university: string | null;
   createdAt: Date;
 }
 
@@ -31,6 +33,7 @@ export interface ParkingSpot {
   rating: number;
   isCovered: boolean;
   ownerId: string | null;
+  university: string | null;
   createdAt: Date;
 }
 
@@ -46,11 +49,14 @@ export interface NewParkingSpot {
   rating: number;
   isCovered: boolean;
   ownerId: string | null;
+  university: string | null;
 }
 
 export type ReservationStatus =
+  | 'pending_approval'
   | 'pending_payment'
   | 'confirmed'
+  | 'rejected'
   | 'cancelled'
   | 'expired'
   | 'completed';
@@ -71,6 +77,8 @@ export interface Reservation {
   totalPrice: number;
   status: ReservationStatus;
   paymentStatus: PaymentStatus;
+  rejectionReason: string | null;
+  reviewedAt: Date | null;
   expiresAt: Date;
   createdAt: Date;
 }

@@ -71,6 +71,37 @@ export class ParkingService {
     return reservation;
   }
 
+  async approveReservation(university: string, reservationId: string) {
+    const reservation = await this.repo.getAdminReservation(reservationId);
+    if (!reservation || reservation.spot.university !== university) {
+      throw new AppError(404, 'Reservation not found', 'RESERVATION_NOT_FOUND');
+    }
+    if (reservation.status !== 'pending_approval') {
+      throw new AppError(409, `Reservation is ${reservation.status}`, 'NOT_AWAITING_APPROVAL');
+    }
+    const expiresAt = new Date(Date.now() + this.options.holdMinutes * 60 * 1000);
+    const approved = await this.repo.approveReservation(reservationId, expiresAt);
+    if (!approved) {
+      throw new AppError(409, 'Reservation is no longer awaiting approval', 'NOT_AWAITING_APPROVAL');
+    }
+    return approved;
+  }
+
+  async rejectReservation(university: string, reservationId: string, reason: string) {
+    const reservation = await this.repo.getAdminReservation(reservationId);
+    if (!reservation || reservation.spot.university !== university) {
+      throw new AppError(404, 'Reservation not found', 'RESERVATION_NOT_FOUND');
+    }
+    if (reservation.status !== 'pending_approval') {
+      throw new AppError(409, `Reservation is ${reservation.status}`, 'NOT_AWAITING_APPROVAL');
+    }
+    const rejected = await this.repo.rejectReservation(reservationId, reason);
+    if (!rejected) {
+      throw new AppError(409, 'Reservation is no longer awaiting approval', 'NOT_AWAITING_APPROVAL');
+    }
+    return rejected;
+  }
+
   async createCheckout(userId: string, reservationId: string) {
     await this.repo.expirePendingReservations(new Date());
     const reservation = await this.repo.getReservation(userId, reservationId);

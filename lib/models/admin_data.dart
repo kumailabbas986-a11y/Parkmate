@@ -7,6 +7,7 @@ class AdminUser {
     required this.email,
     required this.role,
     required this.createdAt,
+    this.university,
   });
 
   final String id;
@@ -14,8 +15,18 @@ class AdminUser {
   final String email;
   final String role;
   final DateTime createdAt;
+  final String? university;
 
   bool get isAdmin => role == 'admin';
+  bool get isProvider => role == 'provider';
+
+  String get roleLabel {
+    return switch (role) {
+      'admin' => 'Admin',
+      'provider' => university ?? 'Provider',
+      _ => 'Driver',
+    };
+  }
 
   factory AdminUser.fromJson(Map<String, dynamic> json) {
     return AdminUser(
@@ -23,8 +34,10 @@ class AdminUser {
       name: json['name'] as String? ?? 'Driver',
       email: json['email'] as String? ?? '',
       role: json['role'] as String? ?? 'driver',
-      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+      createdAt:
+          DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.now(),
+      university: json['university'] as String?,
     );
   }
 }
@@ -55,22 +68,26 @@ class AdminOverview {
     required this.totalSpots,
     required this.totalReservations,
     required this.activeReservations,
+    required this.pendingApprovals,
     required this.paidReservations,
     required this.totalPayments,
     required this.succeededPayments,
     required this.revenueMinor,
     required this.currency,
+    this.university,
   });
 
   final int totalUsers;
   final int totalSpots;
   final int totalReservations;
   final int activeReservations;
+  final int pendingApprovals;
   final int paidReservations;
   final int totalPayments;
   final int succeededPayments;
   final int revenueMinor;
   final String currency;
+  final String? university;
 
   factory AdminOverview.fromJson(Map<String, dynamic> json) {
     return AdminOverview(
@@ -78,11 +95,13 @@ class AdminOverview {
       totalSpots: (json['totalSpots'] as num?)?.round() ?? 0,
       totalReservations: (json['totalReservations'] as num?)?.round() ?? 0,
       activeReservations: (json['activeReservations'] as num?)?.round() ?? 0,
+      pendingApprovals: (json['pendingApprovals'] as num?)?.round() ?? 0,
       paidReservations: (json['paidReservations'] as num?)?.round() ?? 0,
       totalPayments: (json['totalPayments'] as num?)?.round() ?? 0,
       succeededPayments: (json['succeededPayments'] as num?)?.round() ?? 0,
       revenueMinor: (json['revenueMinor'] as num?)?.round() ?? 0,
       currency: json['currency'] as String? ?? 'PKR',
+      university: json['university'] as String?,
     );
   }
 }
@@ -129,8 +148,10 @@ class AdminPayment {
 
   String get reservationLabel {
     return switch (reservationStatus) {
+      'pending_approval' => 'Awaiting approval',
       'pending_payment' => 'Payment pending',
       'confirmed' => 'Confirmed',
+      'rejected' => 'Declined',
       'cancelled' => 'Cancelled',
       'expired' => 'Expired',
       'completed' => 'Completed',
@@ -150,9 +171,11 @@ class AdminPayment {
       currency: json['currency'] as String? ?? 'PKR',
       status: json['status'] as String? ?? 'pending',
       reservationStatus: json['reservationStatus'] as String? ?? '',
-      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+      createdAt:
+          DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.now(),
-      updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ??
+      updatedAt:
+          DateTime.tryParse(json['updatedAt'] as String? ?? '') ??
           DateTime.now(),
     );
   }

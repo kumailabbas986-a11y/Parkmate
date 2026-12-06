@@ -88,6 +88,7 @@ class _ReservationDetailsScreenState extends State<ReservationDetailsScreen> {
     final statusColor = _statusColor(reservation.status);
     final canPay = reservation.isPendingPayment;
     final canCancel =
+        reservation.status == 'pending_approval' ||
         reservation.status == 'pending_payment' ||
         reservation.status == 'confirmed';
 
@@ -254,10 +255,13 @@ class _ReservationDetailsScreenState extends State<ReservationDetailsScreen> {
                   label: 'Booked on',
                   value: _formatDateTime(reservation.createdAt),
                 ),
-                if (reservation.isPendingPayment)
+                if (reservation.isPendingPayment ||
+                    reservation.isPendingApproval)
                   _InfoRow(
                     icon: Icons.timer_outlined,
-                    label: 'Hold expires',
+                    label: reservation.isPendingApproval
+                        ? 'Request expires'
+                        : 'Hold expires',
                     value: _formatDateTime(reservation.expiresAt),
                   ),
                 _InfoRow(
@@ -329,7 +333,9 @@ class _ReservationDetailsScreenState extends State<ReservationDetailsScreen> {
   static Color _statusColor(String status) {
     return switch (status) {
       'confirmed' => AppColors.tealDark,
+      'pending_approval' => AppColors.orange,
       'pending_payment' => AppColors.orange,
+      'rejected' => const Color(0xFFB5473F),
       'cancelled' || 'expired' => AppColors.secondaryText,
       _ => AppColors.tealDark,
     };
@@ -338,7 +344,9 @@ class _ReservationDetailsScreenState extends State<ReservationDetailsScreen> {
   static IconData _statusIcon(String status) {
     return switch (status) {
       'confirmed' => Icons.check_circle_rounded,
+      'pending_approval' => Icons.hourglass_top_rounded,
       'pending_payment' => Icons.schedule_rounded,
+      'rejected' => Icons.block_rounded,
       'cancelled' => Icons.cancel_outlined,
       'expired' => Icons.timer_off_outlined,
       _ => Icons.info_outline_rounded,
@@ -347,9 +355,17 @@ class _ReservationDetailsScreenState extends State<ReservationDetailsScreen> {
 
   static String _statusMessage(Reservation reservation) {
     return switch (reservation.status) {
+      'pending_approval' =>
+        'Waiting for the campus provider to approve your request. '
+            'You can pay as soon as it is approved.',
       'pending_payment' =>
         'Complete payment before the hold expires to confirm your space.',
       'confirmed' => 'Your parking space is confirmed.',
+      'rejected' =>
+        reservation.rejectionReason == null
+            ? 'The campus provider declined this request.'
+            : 'The campus provider declined this request: '
+                  '${reservation.rejectionReason}',
       'cancelled' =>
         reservation.paymentStatus == 'refund_pending'
             ? 'Reservation cancelled. The refund is being processed.'

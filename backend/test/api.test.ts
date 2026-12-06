@@ -281,6 +281,7 @@ describe('ParkMate API', () => {
       rating: 4,
       isCovered: false,
       ownerId: null,
+      university: null,
     });
     const payload = {
       spotId: spot.id,
@@ -493,6 +494,185 @@ describe('ParkMate API', () => {
         {},
       ),
     ).rejects.toBeInstanceOf(PaymentVerificationError);
+  });
+
+  async function createProvider(
+    adminToken: string,
+    university = 'Riphah International University',
+    email = `provider-${randomUUID()}@example.com`,
+  ) {
+    const created = await context.api
+      .post('/api/admin/providers')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: `${university} Provider`,
+        email,
+        password: 'provider-password-123',
+        university,
+      });
+    expect(created.status).toBe(201);
+    const login = await context.api
+      .post('/api/auth/login')
+      .send({ email, password: 'provider-password-123' });
+    expect(login.status).toBe(200);
+    expect(login.body.user.role).toBe('provider');
+    expect(login.body.user.university).toBe(university);
+    return login.body.token as string;
+  }
+
+  async function adminToken() {
+    const admin = await context.auth.register({
+      name: 'Admin',
+      email: 'admin@example.com',
+      password: 'admin-password-123',
+      role: 'admin',
+    });
+    return admin.token;
+  }
+
+  it('holds university bookings until the provider approves them', async () => {
+    const admin = await adminToken();
+    const provider = await createProvider(admin);
+    const user = await register(context.api);
+    const spots = await context.api.get('/api/spots');
+    const riphah = spots.body.spots.find(
+      (spot: { name: string }) => spot.name === 'Riphah Parking Lot',
+    );
+    expect(riphah.university).toBe('Riphah International University');
+
+    const reservation = await createReservation(context.api, user.token, riphah.id);
+    expect(reservation.status).toBe('pending_approval');
+
+    const earlyCheckout = await context.api
+      .post('/api/payments/checkout')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ reservationId: reservation.id });
+    expect(earlyCheckout.status).toBe(409);
+
+    const scopedSpots = await context.api
+      .get('/api/provider/spots')
+      .set('Authorization', `Bearer ${provider}`);
+    expect(scopedSpots.status).toBe(200);
+    expect(
+      scopedSpots.body.spots.every(
+        (spot: { university: string }) => spot.university === 'Riphah International University',
+      ),
+    ).toBe(true);
+
+    const pending = await context.api
+      .get('/api/provider/reservations')
+      .set('Authorization', `Bearer ${provider}`);
+    const request = pending.body.reservations.find(
+      (item: { id: string }) => item.id === reservation.id,
+    );
+    expect(request.status).toBe('pending_approval');
+    expect(request.userEmail).toBe(user.user.email);
+
+    const approved = await context.api
+      .post(`/api/provider/reservations/${reservation.id}/approve`)
+      .set('Authorization', `Bearer ${provider}`);
+    expect(approved.status).toBe(200);
+    expect(approved.body.reservation.status).toBe('pending_payment');
+
+    const checkout = await context.api
+      .post('/api/payments/checkout')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ reservationId: reservation.id });
+    expect(checkout.status).toBe(201);
+  });
+
+  it('keeps providers scoped to their university and records rejection reasons', async () => {
+    const admin = await adminToken();
+    const riphahProvider = await createProvider(admin);
+    const nustProvider = await createProvider(admin, 'NUST');
+    const user = await register(context.api);
+    const spots = await context.api.get('/api/spots');
+    const riphah = spots.body.spots.find(
+      (spot: { name: string }) => spot.name === 'Riphah Parking Lot',
+    );
+
+    const reservation = await createReservation(context.api, user.token, riphah.id);
+
+    const nustRequests = await context.api
+      .get('/api/provider/reservations')
+      .set('Authorization', `Bearer ${nustProvider}`);
+    expect(
+      nustRequests.body.reservations.some(
+        (item: { id: string }) => item.id === reservation.id,
+      ),
+    ).toBe(false);
+
+    const foreignApprove = await context.api
+      .post(`/api/provider/reservations/${reservation.id}/approve`)
+      .set('Authorization', `Bearer ${nustProvider}`);
+    expect(foreignApprove.status).toBe(404);
+
+    const foreignEdit = await context.api
+      .patch(`/api/provider/spots/${riphah.id}`)
+      .set('Authorization', `Bearer ${nustProvider}`)
+      .send({ hourlyRate: 999 });
+    expect(foreignEdit.status).toBe(404);
+
+    const rejected = await context.api
+      .post(`/api/provider/reservations/${reservation.id}/reject`)
+      .set('Authorization', `Bearer ${riphahProvider}`)
+      .send({ reason: 'Campus is closed for the event.' });
+    expect(rejected.status).toBe(200);
+    expect(rejected.body.reservation.status).toBe('rejected');
+    expect(rejected.body.reservation.rejectionReason).toBe(
+      'Campus is closed for the event.',
+    );
+
+    const after = await context.api.get(`/api/spots/${riphah.id}`);
+    expect(after.body.spot.availableSpaces).toBe(riphah.availableSpaces);
+
+    const checkout = await context.api
+      .post('/api/payments/checkout')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ reservationId: reservation.id });
+    expect(checkout.status).toBe(409);
+  });
+
+  it('lets providers manage only their own spots', async () => {
+    const admin = await adminToken();
+    const provider = await createProvider(admin, 'CUST');
+    const body = {
+      name: 'CUST Overflow Lot',
+      landmark: 'CUST back gate',
+      address: 'Islamabad Expressway',
+      latitude: 33.55,
+      longitude: 73.16,
+      hourlyRate: 80,
+      totalSpaces: 10,
+      vehicleTypes: 'Car',
+      rating: 4,
+      isCovered: false,
+    };
+
+    const created = await context.api
+      .post('/api/provider/spots')
+      .set('Authorization', `Bearer ${provider}`)
+      .send(body);
+    expect(created.status).toBe(201);
+    expect(created.body.spot.university).toBe('CUST');
+
+    const updated = await context.api
+      .patch(`/api/provider/spots/${created.body.spot.id}`)
+      .set('Authorization', `Bearer ${provider}`)
+      .send({ hourlyRate: 95 });
+    expect(updated.status).toBe(200);
+    expect(updated.body.spot.hourlyRate).toBe(95);
+
+    const deleted = await context.api
+      .delete(`/api/provider/spots/${created.body.spot.id}`)
+      .set('Authorization', `Bearer ${provider}`);
+    expect(deleted.status).toBe(204);
+
+    const driver = await register(context.api);
+    const forbidden = await context.api
+      .get('/api/provider/spots')
+      .set('Authorization', `Bearer ${driver.token}`);
+    expect(forbidden.status).toBe(403);
   });
 
   it('allows a new checkout attempt after a failed payment', async () => {

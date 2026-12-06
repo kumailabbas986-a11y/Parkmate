@@ -2,32 +2,38 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/admin_data.dart';
 import '../models/parking_spot.dart';
+import '../models/university.dart';
 import '../services/api_client.dart';
 import '../theme/app_theme.dart';
 import '../widgets/brand_mark.dart';
 
-class AdminScreen extends StatefulWidget {
-  const AdminScreen({super.key});
+class ConsoleScreen extends StatefulWidget {
+  const ConsoleScreen({super.key});
 
   @override
-  State<AdminScreen> createState() => _AdminScreenState();
+  State<ConsoleScreen> createState() => _ConsoleScreenState();
 }
 
-class _AdminScreenState extends State<AdminScreen>
+class _ConsoleScreenState extends State<ConsoleScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
   List<ParkingSpot> _spots = const [];
   List<AdminUser> _users = const [];
+  List<AdminUser> _providers = const [];
   List<AdminBooking> _bookings = const [];
   List<AdminPayment> _payments = const [];
   AdminOverview? _overview;
   bool _loading = true;
   String? _error;
 
+  bool get _isProvider => ApiClient.instance.currentUser?.role == 'provider';
+
+  String? get _providerUniversity => ApiClient.instance.currentUser?.university;
+
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _tabController = TabController(length: _isProvider ? 5 : 6, vsync: this);
     _load();
   }
 
@@ -45,12 +51,31 @@ class _AdminScreenState extends State<AdminScreen>
       });
     }
     try {
+      if (_isProvider) {
+        final results = await Future.wait<dynamic>([
+          ApiClient.instance.fetchProviderSpots(),
+          ApiClient.instance.fetchProviderReservations(),
+          ApiClient.instance.fetchProviderPayments(),
+          ApiClient.instance.fetchProviderSummary(),
+        ]);
+        if (!mounted) return;
+        setState(() {
+          _spots = results[0] as List<ParkingSpot>;
+          _bookings = results[1] as List<AdminBooking>;
+          _payments = results[2] as List<AdminPayment>;
+          _overview = results[3] as AdminOverview;
+          _loading = false;
+          _error = null;
+        });
+        return;
+      }
       final results = await Future.wait<dynamic>([
         ApiClient.instance.fetchSpots(),
         ApiClient.instance.fetchAdminUsers(),
         ApiClient.instance.fetchAdminReservations(),
         ApiClient.instance.fetchAdminPayments(),
         ApiClient.instance.fetchAdminOverview(),
+        ApiClient.instance.fetchAdminProviders(),
       ]);
       if (!mounted) return;
       setState(() {
@@ -59,6 +84,7 @@ class _AdminScreenState extends State<AdminScreen>
         _bookings = results[2] as List<AdminBooking>;
         _payments = results[3] as List<AdminPayment>;
         _overview = results[4] as AdminOverview;
+        _providers = results[5] as List<AdminUser>;
         _loading = false;
         _error = null;
       });
@@ -79,9 +105,134 @@ class _AdminScreenState extends State<AdminScreen>
 
   Future<void> _openSpotForm({ParkingSpot? spot}) async {
     final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(builder: (_) => AdminSpotFormScreen(spot: spot)),
+      MaterialPageRoute<bool>(
+        builder: (_) => AdminSpotFormScreen(
+          spot: spot,
+          providerUniversity: _providerUniversity,
+        ),
+      ),
     );
     if (saved == true) await _load(showSpinner: false);
+  }
+
+  Future<void> _openProviderForm() async {
+    final created = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(builder: (_) => const ProviderFormScreen()),
+    );
+    if (created == true) await _load(showSpinner: false);
+  }
+
+  Future<void> _approve(AdminBooking booking) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Approve this request?'),
+        content: Text(
+          '${booking.userName} will be able to pay for '
+          '${booking.reservation.spot?.name ?? 'this parking spot'} '
+          'once you approve.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Back'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Approve'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await ApiClient.instance.approveReservation(booking.reservation.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Request approved. The driver can now pay.'),
+        ),
+      );
+      await _load(showSpinner: false);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
+    }
+  }
+
+  Future<void> _reject(AdminBooking booking) async {
+    final controller = TextEditingController();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        String? error;
+        return StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('Decline this request?'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Tell the driver why this request is being declined. '
+                  'The reason is shown in their app.',
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: controller,
+                  autofocus: true,
+                  maxLength: 500,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: InputDecoration(
+                    hintText: 'e.g. Campus is closed for an event.',
+                    errorText: error,
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Back'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final text = controller.text.trim();
+                  if (text.length < 3) {
+                    setDialogState(
+                      () => error = 'Add a short reason for the driver.',
+                    );
+                    return;
+                  }
+                  Navigator.of(dialogContext).pop(text);
+                },
+                child: const Text('Decline'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (reason == null || !mounted) return;
+    try {
+      await ApiClient.instance.rejectReservation(
+        booking.reservation.id,
+        reason,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Request declined and the space released.'),
+        ),
+      );
+      await _load(showSpinner: false);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
+    }
   }
 
   Future<void> _deleteSpot(ParkingSpot spot) async {
@@ -152,18 +303,20 @@ class _AdminScreenState extends State<AdminScreen>
                           borderRadius: BorderRadius.circular(11),
                           border: Border.all(color: AppColors.border),
                         ),
-                        child: const Row(
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
-                              Icons.admin_panel_settings_rounded,
+                              _isProvider
+                                  ? Icons.storefront_rounded
+                                  : Icons.admin_panel_settings_rounded,
                               color: AppColors.tealDark,
                               size: 14,
                             ),
-                            SizedBox(width: 5),
+                            const SizedBox(width: 5),
                             Text(
-                              'ADMIN',
-                              style: TextStyle(
+                              _isProvider ? 'PROVIDER' : 'ADMIN',
+                              style: const TextStyle(
                                 color: AppColors.tealDark,
                                 fontSize: 10,
                                 fontWeight: FontWeight.w900,
@@ -216,9 +369,11 @@ class _AdminScreenState extends State<AdminScreen>
                         ?.copyWith(fontSize: 29),
                   ),
                   const SizedBox(height: 7),
-                  const Text(
-                    'Everything happening across ParkMate today.',
-                    style: TextStyle(
+                  Text(
+                    _isProvider
+                        ? 'Requests and bookings for ${_providerUniversity ?? 'your campus'}.'
+                        : 'Everything happening across ParkMate today.',
+                    style: const TextStyle(
                       color: AppColors.secondaryText,
                       fontSize: 14,
                     ),
@@ -232,12 +387,14 @@ class _AdminScreenState extends State<AdminScreen>
               isScrollable: true,
               tabAlignment: TabAlignment.start,
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              tabs: const [
-                Tab(text: 'Overview'),
-                Tab(text: 'Spots'),
-                Tab(text: 'Bookings'),
-                Tab(text: 'Payments'),
-                Tab(text: 'Users'),
+              tabs: [
+                const Tab(text: 'Overview'),
+                if (_isProvider) const Tab(text: 'Requests'),
+                const Tab(text: 'Spots'),
+                const Tab(text: 'Bookings'),
+                const Tab(text: 'Payments'),
+                if (!_isProvider) const Tab(text: 'Users'),
+                if (!_isProvider) const Tab(text: 'Providers'),
               ],
             ),
             Expanded(
@@ -252,17 +409,39 @@ class _AdminScreenState extends State<AdminScreen>
                           overview: _overview!,
                           bookings: _bookings,
                           onRefresh: _load,
+                          isProvider: _isProvider,
+                          onApprove: _approve,
+                          onReject: _reject,
                         ),
+                        if (_isProvider)
+                          _RequestsTab(
+                            bookings: _bookings,
+                            onApprove: _approve,
+                            onReject: _reject,
+                            onRefresh: _load,
+                          ),
                         _SpotsTab(
                           spots: _spots,
                           onAdd: () => _openSpotForm(),
                           onEdit: (spot) => _openSpotForm(spot: spot),
                           onDelete: _deleteSpot,
                           onRefresh: _load,
+                          providerUniversity: _providerUniversity,
                         ),
-                        _BookingsTab(bookings: _bookings, onRefresh: _load),
+                        _BookingsTab(
+                          bookings: _bookings,
+                          onRefresh: _load,
+                          scopeLabel: _providerUniversity,
+                        ),
                         _PaymentsTab(payments: _payments, onRefresh: _load),
-                        _UsersTab(users: _users, onRefresh: _load),
+                        if (!_isProvider)
+                          _UsersTab(users: _users, onRefresh: _load),
+                        if (!_isProvider)
+                          _ProvidersTab(
+                            providers: _providers,
+                            onAdd: _openProviderForm,
+                            onRefresh: _load,
+                          ),
                       ],
                     ),
             ),
@@ -285,11 +464,17 @@ class _OverviewTab extends StatelessWidget {
     required this.overview,
     required this.bookings,
     required this.onRefresh,
+    this.isProvider = false,
+    this.onApprove,
+    this.onReject,
   });
 
   final AdminOverview overview;
   final List<AdminBooking> bookings;
   final Future<void> Function() onRefresh;
+  final bool isProvider;
+  final ValueChanged<AdminBooking>? onApprove;
+  final ValueChanged<AdminBooking>? onReject;
 
   @override
   Widget build(BuildContext context) {
@@ -361,9 +546,13 @@ class _OverviewTab extends StatelessWidget {
             children: [
               Expanded(
                 child: _MetricCard(
-                  icon: Icons.people_alt_rounded,
-                  label: 'Registered users',
-                  value: '${overview.totalUsers}',
+                  icon: isProvider
+                      ? Icons.hourglass_top_rounded
+                      : Icons.people_alt_rounded,
+                  label: isProvider ? 'Pending requests' : 'Registered users',
+                  value: isProvider
+                      ? '${overview.pendingApprovals}'
+                      : '${overview.totalUsers}',
                 ),
               ),
               const SizedBox(width: 12),
@@ -392,7 +581,19 @@ class _OverviewTab extends StatelessWidget {
             ...latest.map(
               (booking) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: _BookingCard(booking: booking),
+                child: _BookingCard(
+                  booking: booking,
+                  onApprove: onApprove == null
+                      ? null
+                      : booking.reservation.isPendingApproval
+                      ? () => onApprove!(booking)
+                      : null,
+                  onReject: onReject == null
+                      ? null
+                      : booking.reservation.isPendingApproval
+                      ? () => onReject!(booking)
+                      : null,
+                ),
               ),
             ),
         ],
@@ -408,6 +609,7 @@ class _SpotsTab extends StatelessWidget {
     required this.onEdit,
     required this.onDelete,
     required this.onRefresh,
+    this.providerUniversity,
   });
 
   final List<ParkingSpot> spots;
@@ -415,9 +617,11 @@ class _SpotsTab extends StatelessWidget {
   final ValueChanged<ParkingSpot> onEdit;
   final ValueChanged<ParkingSpot> onDelete;
   final Future<void> Function() onRefresh;
+  final String? providerUniversity;
 
   @override
   Widget build(BuildContext context) {
+    final isProvider = providerUniversity != null;
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView.separated(
@@ -451,7 +655,9 @@ class _SpotsTab extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '${spots.length} locations visible to drivers',
+                  isProvider
+                      ? '${spots.length} spots for $providerUniversity'
+                      : '${spots.length} locations visible to drivers',
                   style: const TextStyle(
                     color: AppColors.secondaryText,
                     fontSize: 13,
@@ -528,6 +734,11 @@ class _SpotsTab extends StatelessWidget {
                             label: spot.typeLabel,
                             color: AppColors.secondaryText,
                           ),
+                          if (!isProvider && spot.university != null)
+                            _StatusChip(
+                              label: spot.university!,
+                              color: AppColors.tealDark,
+                            ),
                         ],
                       ),
                     ],
@@ -564,11 +775,210 @@ class _SpotsTab extends StatelessWidget {
   }
 }
 
+class _RequestsTab extends StatelessWidget {
+  const _RequestsTab({
+    required this.bookings,
+    required this.onApprove,
+    required this.onReject,
+    required this.onRefresh,
+  });
+
+  final List<AdminBooking> bookings;
+  final ValueChanged<AdminBooking> onApprove;
+  final ValueChanged<AdminBooking> onReject;
+  final Future<void> Function() onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final requests = bookings
+        .where((booking) => booking.reservation.isPendingApproval)
+        .toList();
+    return RefreshIndicator(
+      onRefresh: onRefresh,
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(22, 20, 22, 28),
+        itemCount: requests.length + 1,
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Booking requests',
+                  style: TextStyle(
+                    color: AppColors.ink,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  requests.isEmpty
+                      ? 'Nothing waiting for your approval.'
+                      : '${requests.length} awaiting your approval',
+                  style: const TextStyle(
+                    color: AppColors.secondaryText,
+                    fontSize: 13,
+                  ),
+                ),
+                const SizedBox(height: 6),
+              ],
+            );
+          }
+          final booking = requests[index - 1];
+          return _BookingCard(
+            booking: booking,
+            detailed: true,
+            onApprove: () => onApprove(booking),
+            onReject: () => onReject(booking),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ProvidersTab extends StatelessWidget {
+  const _ProvidersTab({
+    required this.providers,
+    required this.onAdd,
+    required this.onRefresh,
+  });
+
+  final List<AdminUser> providers;
+  final VoidCallback onAdd;
+  final Future<void> Function() onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    return RefreshIndicator(
+      onRefresh: onRefresh,
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(22, 20, 22, 28),
+        itemCount: providers.length + 1,
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Campus providers',
+                        style: TextStyle(
+                          color: AppColors.ink,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    FilledButton.icon(
+                      onPressed: onAdd,
+                      icon: const Icon(
+                        Icons.person_add_alt_1_rounded,
+                        size: 18,
+                      ),
+                      label: const Text('Add'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '${providers.length} accounts approving bookings',
+                  style: const TextStyle(
+                    color: AppColors.secondaryText,
+                    fontSize: 13,
+                  ),
+                ),
+                const SizedBox(height: 6),
+              ],
+            );
+          }
+          final provider = providers[index - 1];
+          return Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: AppColors.white,
+              borderRadius: BorderRadius.circular(19),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: AppColors.mint,
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: Center(
+                    child: Text(
+                      initials(provider.name),
+                      style: const TextStyle(
+                        color: AppColors.tealDark,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        provider.name,
+                        style: const TextStyle(
+                          color: AppColors.ink,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        provider.email,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppColors.secondaryText,
+                          fontSize: 12,
+                        ),
+                      ),
+                      if (provider.university != null) ...[
+                        const SizedBox(height: 7),
+                        _StatusChip(
+                          label: provider.university!,
+                          color: AppColors.tealDark,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
 class _BookingsTab extends StatelessWidget {
-  const _BookingsTab({required this.bookings, required this.onRefresh});
+  const _BookingsTab({
+    required this.bookings,
+    required this.onRefresh,
+    this.scopeLabel,
+  });
 
   final List<AdminBooking> bookings;
   final Future<void> Function() onRefresh;
+  final String? scopeLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -594,7 +1004,9 @@ class _BookingsTab extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '${bookings.length} reservations from every driver',
+                  scopeLabel == null
+                      ? '${bookings.length} reservations from every driver'
+                      : '${bookings.length} reservations for $scopeLabel',
                   style: const TextStyle(
                     color: AppColors.secondaryText,
                     fontSize: 13,
@@ -612,10 +1024,17 @@ class _BookingsTab extends StatelessWidget {
 }
 
 class _BookingCard extends StatelessWidget {
-  const _BookingCard({required this.booking, this.detailed = false});
+  const _BookingCard({
+    required this.booking,
+    this.detailed = false,
+    this.onApprove,
+    this.onReject,
+  });
 
   final AdminBooking booking;
   final bool detailed;
+  final VoidCallback? onApprove;
+  final VoidCallback? onReject;
 
   @override
   Widget build(BuildContext context) {
@@ -702,6 +1121,56 @@ class _BookingCard extends StatelessWidget {
                 ),
             ],
           ),
+          if (reservation.isRejected &&
+              reservation.rejectionReason != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(11),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF1F0),
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(color: const Color(0xFFF3C6C1)),
+              ),
+              child: Text(
+                'Reason: ${reservation.rejectionReason}',
+                style: const TextStyle(
+                  color: Color(0xFF8A352F),
+                  fontSize: 12,
+                  height: 1.4,
+                ),
+              ),
+            ),
+          ],
+          if (onApprove != null || onReject != null) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                if (onReject != null)
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: onReject,
+                      icon: const Icon(Icons.close_rounded, size: 17),
+                      label: const Text('Decline'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.orange,
+                        side: const BorderSide(color: AppColors.border),
+                      ),
+                    ),
+                  ),
+                if (onReject != null && onApprove != null)
+                  const SizedBox(width: 10),
+                if (onApprove != null)
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: onApprove,
+                      icon: const Icon(Icons.check_rounded, size: 17),
+                      label: const Text('Approve'),
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -952,9 +1421,10 @@ class _UsersTab extends StatelessWidget {
 }
 
 class AdminSpotFormScreen extends StatefulWidget {
-  const AdminSpotFormScreen({super.key, this.spot});
+  const AdminSpotFormScreen({super.key, this.spot, this.providerUniversity});
 
   final ParkingSpot? spot;
+  final String? providerUniversity;
 
   @override
   State<AdminSpotFormScreen> createState() => _AdminSpotFormScreenState();
@@ -974,6 +1444,7 @@ class _AdminSpotFormScreenState extends State<AdminSpotFormScreen> {
   late final TextEditingController _rating;
   late bool _isCovered;
   late final Set<String> _vehicleTypes;
+  late String? _university;
   String? _vehicleError;
   bool _saving = false;
 
@@ -1000,6 +1471,7 @@ class _AdminSpotFormScreenState extends State<AdminSpotFormScreen> {
     );
     _rating = TextEditingController(text: spot == null ? '' : '${spot.rating}');
     _isCovered = spot?.isCovered ?? false;
+    _university = widget.providerUniversity ?? spot?.university;
     _vehicleTypes = {
       ...(spot?.vehicleList ?? const ['Car']),
     };
@@ -1044,6 +1516,7 @@ class _AdminSpotFormScreenState extends State<AdminSpotFormScreen> {
       rating: double.parse(_rating.text.trim()),
       isCovered: _isCovered,
       vehicleTypes: _vehicleTypesValue,
+      university: widget.providerUniversity ?? _university,
     );
     try {
       if (_editing) {
@@ -1098,6 +1571,52 @@ class _AdminSpotFormScreenState extends State<AdminSpotFormScreen> {
                 hint: 'e.g. I-14, Islamabad',
                 validator: (value) => _required(value, 'Address'),
               ),
+              const SizedBox(height: 10),
+              const _SectionLabel('Campus'),
+              if (widget.providerUniversity != null)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(13),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: AppColors.mint,
+                    borderRadius: BorderRadius.circular(13),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Text(
+                    'Bookings at this spot go to the '
+                    '${widget.providerUniversity} provider.',
+                    style: const TextStyle(
+                      color: AppColors.tealDark,
+                      fontSize: 12,
+                      height: 1.4,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                )
+              else ...[
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 10),
+                  child: Text(
+                    'Pick a campus to send bookings to that provider, or '
+                    'keep the spot public for instant booking.',
+                    style: TextStyle(
+                      color: AppColors.secondaryText,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _universityChip(null, 'Public'),
+                    for (final university in universities)
+                      _universityChip(university, university),
+                  ],
+                ),
+                const SizedBox(height: 12),
+              ],
               const SizedBox(height: 10),
               const _SectionLabel('Location'),
               Row(
@@ -1269,6 +1788,31 @@ class _AdminSpotFormScreenState extends State<AdminSpotFormScreen> {
     );
   }
 
+  Widget _universityChip(String? value, String label) {
+    final selected = _university == value;
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      showCheckmark: false,
+      onSelected: (_) => setState(() => _university = value),
+      backgroundColor: AppColors.white,
+      selectedColor: value == null ? AppColors.secondaryText : AppColors.teal,
+      labelStyle: TextStyle(
+        color: selected ? AppColors.white : AppColors.ink,
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+      ),
+      side: BorderSide(
+        color: selected
+            ? (value == null ? AppColors.secondaryText : AppColors.teal)
+            : AppColors.border,
+      ),
+      shape: const StadiumBorder(),
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
+  }
+
   Widget _vehicleChip(String type) {
     final selected = _vehicleTypes.contains(type);
     return FilterChip(
@@ -1344,6 +1888,202 @@ class _AdminSpotFormScreenState extends State<AdminSpotFormScreen> {
     return value == value.roundToDouble()
         ? value.toStringAsFixed(0)
         : value.toString();
+  }
+}
+
+class ProviderFormScreen extends StatefulWidget {
+  const ProviderFormScreen({super.key});
+
+  @override
+  State<ProviderFormScreen> createState() => _ProviderFormScreenState();
+}
+
+class _ProviderFormScreenState extends State<ProviderFormScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _name = TextEditingController();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  String? _university;
+  String? _universityError;
+  bool _hidePassword = true;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_university == null) {
+      setState(() => _universityError = 'Choose the provider campus.');
+      return;
+    }
+    if (!_formKey.currentState!.validate() || _saving) return;
+    setState(() => _saving = true);
+    try {
+      await ApiClient.instance.createProviderAccount(
+        name: _name.text,
+        email: _email.text,
+        password: _password.text,
+        university: _university!,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not create this provider.')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Add campus provider')),
+      body: SafeArea(
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(22, 18, 22, 30),
+            children: [
+              const _SectionLabel('Provider details'),
+              TextFormField(
+                controller: _name,
+                decoration: const InputDecoration(
+                  labelText: 'Full name',
+                  hintText: 'e.g. CUST Parking Office',
+                ),
+                validator: (value) => (value ?? '').trim().length < 2
+                    ? 'Name must be at least 2 characters'
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _email,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'Email',
+                  hintText: 'cust.provider@parkmate.pk',
+                ),
+                validator: (value) {
+                  final email = (value ?? '').trim();
+                  if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+                    return 'Enter a valid email address';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _password,
+                obscureText: _hidePassword,
+                decoration: InputDecoration(
+                  labelText: 'Temporary password',
+                  hintText: 'At least 8 characters',
+                  suffixIcon: IconButton(
+                    tooltip: _hidePassword ? 'Show password' : 'Hide password',
+                    onPressed: () =>
+                        setState(() => _hidePassword = !_hidePassword),
+                    icon: Icon(
+                      _hidePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      size: 20,
+                    ),
+                  ),
+                ),
+                validator: (value) => (value ?? '').length < 8
+                    ? 'Use at least 8 characters'
+                    : null,
+              ),
+              const SizedBox(height: 20),
+              const _SectionLabel('Campus'),
+              const Padding(
+                padding: EdgeInsets.only(bottom: 10),
+                child: Text(
+                  'Bookings for this campus will be sent to this provider.',
+                  style: TextStyle(
+                    color: AppColors.secondaryText,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final university in universities)
+                    ChoiceChip(
+                      label: Text(university),
+                      selected: _university == university,
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() {
+                        _university = university;
+                        _universityError = null;
+                      }),
+                      backgroundColor: AppColors.white,
+                      selectedColor: AppColors.teal,
+                      labelStyle: TextStyle(
+                        color: _university == university
+                            ? AppColors.white
+                            : AppColors.ink,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      side: BorderSide(
+                        color: _university == university
+                            ? AppColors.teal
+                            : AppColors.border,
+                      ),
+                      shape: const StadiumBorder(),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                ],
+              ),
+              if (_universityError != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    _universityError!,
+                    style: const TextStyle(
+                      color: Color(0xFFB5473F),
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 22),
+              FilledButton(
+                onPressed: _saving ? null : _save,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
+                ),
+                child: _saving
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.4,
+                          color: AppColors.white,
+                        ),
+                      )
+                    : const Text('Create provider account'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -1572,7 +2312,9 @@ String initials(String name) {
 Color reservationStatusColor(String status) {
   return switch (status) {
     'confirmed' => AppColors.tealDark,
+    'pending_approval' => AppColors.orange,
     'pending_payment' => AppColors.orange,
+    'rejected' => const Color(0xFFB5473F),
     'cancelled' || 'expired' => AppColors.secondaryText,
     'completed' => AppColors.teal,
     _ => AppColors.tealDark,

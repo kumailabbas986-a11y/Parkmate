@@ -41,7 +41,11 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       _useLightBackgroundStatusBar();
       Navigator.of(context).pushNamedAndRemoveUntil(
-        session.user.role == 'admin' ? '/admin' : '/home',
+        session.user.role == 'admin'
+            ? '/admin'
+            : session.user.role == 'provider'
+            ? '/provider'
+            : '/home',
         (_) => false,
         arguments: session.user.name,
       );

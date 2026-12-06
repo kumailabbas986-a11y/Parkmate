@@ -64,6 +64,8 @@ class _SmartParkingAppState extends State<SmartParkingApp> {
           ? '/login'
           : user.role == 'admin'
           ? '/admin'
+          : user.role == 'provider'
+          ? '/provider'
           : '/home',
       onGenerateRoute: _buildRoute,
       onGenerateInitialRoutes: (initialRoute) => [
@@ -86,7 +88,12 @@ class _SmartParkingAppState extends State<SmartParkingApp> {
         );
       case '/admin':
         return MaterialPageRoute<void>(
-          builder: (_) => const AdminScreen(),
+          builder: (_) => const ConsoleScreen(),
+          settings: settings,
+        );
+      case '/provider':
+        return MaterialPageRoute<void>(
+          builder: (_) => const ConsoleScreen(),
           settings: settings,
         );
       case '/home':

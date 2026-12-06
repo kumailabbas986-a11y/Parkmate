@@ -26,6 +26,7 @@ function userFromRow(row: Row): User {
     email: String(row.email),
     passwordHash: String(row.password_hash),
     role: row.role as User['role'],
+    university: row.university ? String(row.university) : null,
     createdAt: new Date(String(row.created_at)),
   };
 }
@@ -45,6 +46,7 @@ function spotFromRow(row: Row): ParkingSpot {
     rating: Number(row.rating),
     isCovered: Boolean(row.is_covered),
     ownerId: row.owner_id ? String(row.owner_id) : null,
+    university: row.university ? String(row.university) : null,
     createdAt: new Date(String(row.created_at)),
   };
 }
@@ -60,6 +62,8 @@ function reservationFromRow(row: Row): Reservation {
     totalPrice: Number(row.total_price),
     status: row.status as Reservation['status'],
     paymentStatus: row.payment_status as Reservation['paymentStatus'],
+    rejectionReason: row.rejection_reason ? String(row.rejection_reason) : null,
+    reviewedAt: row.reviewed_at ? new Date(String(row.reviewed_at)) : null,
     expiresAt: new Date(String(row.expires_at)),
     createdAt: new Date(String(row.created_at)),
   };
@@ -88,7 +92,8 @@ const reservationSelect = `
     s.hourly_rate AS s_hourly_rate, s.total_spaces AS s_total_spaces,
     s.available_spaces AS s_available_spaces, s.vehicle_types AS s_vehicle_types,
     s.rating AS s_rating, s.is_covered AS s_is_covered,
-    s.owner_id AS s_owner_id, s.created_at AS s_created_at
+    s.owner_id AS s_owner_id, s.university AS s_university,
+    s.created_at AS s_created_at
   FROM reservations r
   JOIN parking_spots s ON s.id = r.spot_id
 `;
@@ -107,7 +112,8 @@ const adminReservationSelect = `
     s.hourly_rate AS s_hourly_rate, s.total_spaces AS s_total_spaces,
     s.available_spaces AS s_available_spaces, s.vehicle_types AS s_vehicle_types,
     s.rating AS s_rating, s.is_covered AS s_is_covered,
-    s.owner_id AS s_owner_id, s.created_at AS s_created_at,
+    s.owner_id AS s_owner_id, s.university AS s_university,
+    s.created_at AS s_created_at,
     u.name AS u_name, u.email AS u_email
   FROM reservations r
   JOIN parking_spots s ON s.id = r.spot_id
@@ -151,9 +157,12 @@ export class PostgresRepository implements Repository {
 
   async createUser(user: User) {
     const result = await this.pool.query(
-      `INSERT INTO users (id, name, email, password_hash, role, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-      [user.id, user.name, user.email, user.passwordHash, user.role, user.createdAt],
+      `INSERT INTO users (id, name, email, password_hash, role, university, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+      [
+        user.id, user.name, user.email, user.passwordHash, user.role,
+        user.university, user.createdAt,
+      ],
     );
     return userFromRow(result.rows[0]);
   }
@@ -181,6 +190,14 @@ export class PostgresRepository implements Repository {
     return result.rows.map(spotFromRow);
   }
 
+  async listSpotsByUniversity(university: string) {
+    const result = await this.pool.query(
+      'SELECT * FROM parking_spots WHERE university = $1 ORDER BY created_at, id',
+      [university],
+    );
+    return result.rows.map(spotFromRow);
+  }
+
   async getSpot(id: string) {
     const result = await this.pool.query('SELECT * FROM parking_spots WHERE id = $1', [id]);
     return result.rows[0] ? spotFromRow(result.rows[0]) : null;
@@ -190,12 +207,12 @@ export class PostgresRepository implements Repository {
     const result = await this.pool.query(
       `INSERT INTO parking_spots (
         name, landmark, address, latitude, longitude, hourly_rate, total_spaces,
-        available_spaces, vehicle_types, rating, is_covered, owner_id
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,$11) RETURNING *`,
+        available_spaces, vehicle_types, rating, is_covered, owner_id, university
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,$11,$12) RETURNING *`,
       [
         spot.name, spot.landmark, spot.address, spot.latitude, spot.longitude,
         spot.hourlyRate, spot.totalSpaces, spot.vehicleTypes,
-        spot.rating, spot.isCovered, spot.ownerId,
+        spot.rating, spot.isCovered, spot.ownerId, spot.university,
       ],
     );
     return spotFromRow(result.rows[0]);
@@ -206,7 +223,7 @@ export class PostgresRepository implements Repository {
       name: 'name', landmark: 'landmark', address: 'address', latitude: 'latitude',
       longitude: 'longitude', hourlyRate: 'hourly_rate', totalSpaces: 'total_spaces',
       vehicleTypes: 'vehicle_types', rating: 'rating',
-      isCovered: 'is_covered', ownerId: 'owner_id',
+      isCovered: 'is_covered', ownerId: 'owner_id', university: 'university',
     };
     const updates = Object.entries(spot).filter(([, value]) => value !== undefined) as Array<[keyof NewParkingSpot, unknown]>;
     if (updates.length === 0) return this.getSpot(id);
@@ -234,11 +251,12 @@ export class PostgresRepository implements Repository {
       const spot = spotFromRow(spotResult.rows[0]);
       if (spot.availableSpaces <= 0) throw new AppError(409, 'No parking spaces are available', 'SPOT_FULL');
       await client.query('UPDATE parking_spots SET available_spaces = available_spaces - 1 WHERE id = $1', [input.spotId]);
+      const status = spot.university ? 'pending_approval' : 'pending_payment';
       const result = await client.query(
         `INSERT INTO reservations (
           user_id, spot_id, starts_at, ends_at, hours, total_price, status, payment_status, expires_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,'pending_payment','unpaid',$7) RETURNING *`,
-        [input.userId, input.spotId, input.startsAt, input.endsAt, input.hours, input.totalPrice, input.expiresAt],
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,'unpaid',$8) RETURNING *`,
+        [input.userId, input.spotId, input.startsAt, input.endsAt, input.hours, input.totalPrice, status, input.expiresAt],
       );
       return reservationFromRow(result.rows[0]);
     });
@@ -259,9 +277,22 @@ export class PostgresRepository implements Repository {
     return result.rows.map(adminReservationFromRow);
   }
 
+  async listReservationsByUniversity(university: string) {
+    const result = await this.pool.query(
+      `${adminReservationSelect} WHERE s.university = $1 ORDER BY r.created_at DESC`,
+      [university],
+    );
+    return result.rows.map(adminReservationFromRow);
+  }
+
   async getReservation(userId: string, id: string) {
     const result = await this.pool.query(`${reservationSelect} WHERE r.user_id = $1 AND r.id = $2`, [userId, id]);
     return result.rows[0] ? reservationWithSpot(result.rows[0]) : null;
+  }
+
+  async getAdminReservation(id: string) {
+    const result = await this.pool.query(`${adminReservationSelect} WHERE r.id = $1`, [id]);
+    return result.rows[0] ? adminReservationFromRow(result.rows[0]) : null;
   }
 
   async cancelReservation(id: string, nextPaymentStatus: Reservation['paymentStatus']) {
@@ -269,7 +300,13 @@ export class PostgresRepository implements Repository {
       const result = await client.query('SELECT * FROM reservations WHERE id = $1 FOR UPDATE', [id]);
       if (result.rowCount === 0) return null;
       const reservation = reservationFromRow(result.rows[0]);
-      if (reservation.status !== 'pending_payment' && reservation.status !== 'confirmed') return reservation;
+      if (
+        reservation.status !== 'pending_approval' &&
+        reservation.status !== 'pending_payment' &&
+        reservation.status !== 'confirmed'
+      ) {
+        return reservation;
+      }
       await client.query(
         `UPDATE parking_spots SET available_spaces = LEAST(total_spaces, available_spaces + 1) WHERE id = $1`,
         [reservation.spotId],
@@ -279,6 +316,34 @@ export class PostgresRepository implements Repository {
         [id, 'cancelled', nextPaymentStatus],
       );
       return reservationFromRow(updated.rows[0]);
+    });
+  }
+
+  async approveReservation(id: string, expiresAt: Date) {
+    const result = await this.pool.query(
+      `UPDATE reservations
+       SET status = 'pending_payment', expires_at = $2, reviewed_at = now(), rejection_reason = NULL
+       WHERE id = $1 AND status = 'pending_approval' RETURNING *`,
+      [id, expiresAt],
+    );
+    return result.rows[0] ? reservationFromRow(result.rows[0]) : null;
+  }
+
+  async rejectReservation(id: string, reason: string) {
+    return this.transaction(async (client) => {
+      const result = await client.query(
+        `UPDATE reservations
+         SET status = 'rejected', rejection_reason = $2, reviewed_at = now()
+         WHERE id = $1 AND status = 'pending_approval' RETURNING *`,
+        [id, reason],
+      );
+      if (result.rowCount === 0) return null;
+      const reservation = reservationFromRow(result.rows[0]);
+      await client.query(
+        'UPDATE parking_spots SET available_spaces = LEAST(total_spaces, available_spaces + 1) WHERE id = $1',
+        [reservation.spotId],
+      );
+      return reservation;
     });
   }
 
@@ -335,6 +400,25 @@ export class PostgresRepository implements Repository {
        JOIN users u ON u.id = p.user_id
        JOIN reservations r ON r.id = p.reservation_id
        ORDER BY p.created_at DESC`,
+    );
+    return result.rows.map((row) => ({
+      ...paymentFromRow(row),
+      userName: String(row.u_name),
+      userEmail: String(row.u_email),
+      reservationStatus: row.r_status as Reservation['status'],
+    }));
+  }
+
+  async listPaymentsByUniversity(university: string): Promise<AdminPayment[]> {
+    const result = await this.pool.query(
+      `SELECT p.*, u.name AS u_name, u.email AS u_email, r.status AS r_status
+       FROM payments p
+       JOIN users u ON u.id = p.user_id
+       JOIN reservations r ON r.id = p.reservation_id
+       JOIN parking_spots s ON s.id = r.spot_id
+       WHERE s.university = $1
+       ORDER BY p.created_at DESC`,
+      [university],
     );
     return result.rows.map((row) => ({
       ...paymentFromRow(row),
@@ -410,7 +494,7 @@ export class PostgresRepository implements Repository {
     const result = await this.pool.query(
       `WITH expired AS (
         UPDATE reservations SET status = 'expired'
-        WHERE status = 'pending_payment' AND expires_at <= $1
+        WHERE status IN ('pending_approval', 'pending_payment') AND expires_at <= $1
         RETURNING id, spot_id
       ), restored AS (
         UPDATE parking_spots s

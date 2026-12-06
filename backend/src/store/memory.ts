@@ -27,6 +27,7 @@ const seedSpots: Array<NewParkingSpot & { id: string }> = [
     rating: 4.7,
     isCovered: false,
     ownerId: null,
+    university: null,
   },
   {
     id: '22222222-2222-4222-8222-222222222222',
@@ -41,6 +42,7 @@ const seedSpots: Array<NewParkingSpot & { id: string }> = [
     rating: 4.8,
     isCovered: true,
     ownerId: null,
+    university: null,
   },
   {
     id: '33333333-3333-4333-8333-333333333333',
@@ -55,6 +57,7 @@ const seedSpots: Array<NewParkingSpot & { id: string }> = [
     rating: 4.4,
     isCovered: false,
     ownerId: null,
+    university: null,
   },
   {
     id: '44444444-4444-4444-8444-444444444444',
@@ -69,6 +72,7 @@ const seedSpots: Array<NewParkingSpot & { id: string }> = [
     rating: 4.6,
     isCovered: true,
     ownerId: null,
+    university: null,
   },
   {
     id: '55555555-5555-4555-8555-555555555555',
@@ -83,6 +87,7 @@ const seedSpots: Array<NewParkingSpot & { id: string }> = [
     rating: 4.5,
     isCovered: false,
     ownerId: null,
+    university: 'Riphah International University',
   },
   {
     id: '66666666-6666-4666-8666-666666666666',
@@ -97,6 +102,67 @@ const seedSpots: Array<NewParkingSpot & { id: string }> = [
     rating: 4.3,
     isCovered: false,
     ownerId: null,
+    university: null,
+  },
+  {
+    id: '77777777-7777-4777-8777-777777777777',
+    name: 'AIOU Campus Parking',
+    landmark: 'Allama Iqbal University',
+    address: 'Sector H-8, Islamabad',
+    latitude: 33.6859,
+    longitude: 73.0582,
+    hourlyRate: 100,
+    totalSpaces: 45,
+    vehicleTypes: 'Car, Bike',
+    rating: 4.4,
+    isCovered: false,
+    ownerId: null,
+    university: 'Allama Iqbal University',
+  },
+  {
+    id: '88888888-8888-4888-8888-888888888888',
+    name: 'NUST Campus Parking',
+    landmark: 'NUST Main Campus',
+    address: 'Sector H-12, Islamabad',
+    latitude: 33.6415,
+    longitude: 72.9925,
+    hourlyRate: 120,
+    totalSpaces: 60,
+    vehicleTypes: 'Car, Bike, Van',
+    rating: 4.8,
+    isCovered: true,
+    ownerId: null,
+    university: 'NUST',
+  },
+  {
+    id: '99999999-9999-4999-8999-999999999999',
+    name: 'CUST Campus Parking',
+    landmark: 'Capital University of Science & Technology',
+    address: 'Islamabad Expressway, Islamabad',
+    latitude: 33.5589,
+    longitude: 73.1605,
+    hourlyRate: 110,
+    totalSpaces: 40,
+    vehicleTypes: 'Car, Bike',
+    rating: 4.3,
+    isCovered: false,
+    ownerId: null,
+    university: 'CUST',
+  },
+  {
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    name: 'NUTECH Campus Parking',
+    landmark: 'National University of Technology',
+    address: 'IJP Road, Sector I-12, Islamabad',
+    latitude: 33.659,
+    longitude: 72.976,
+    hourlyRate: 90,
+    totalSpaces: 35,
+    vehicleTypes: 'Car, Bike',
+    rating: 4.2,
+    isCovered: false,
+    ownerId: null,
+    university: 'NUTECH',
   },
 ];
 
@@ -116,7 +182,7 @@ export class MemoryRepository implements Repository {
 
   constructor(seed = true) {
     if (!seed) return;
-    const available = [12, 8, 16, 6, 10, 30];
+    const available = [12, 8, 16, 6, 10, 30, 18, 25, 15, 12];
     for (const [index, seedSpot] of seedSpots.entries()) {
       const { id, ...spot } = seedSpot;
       this.spots.set(id, {
@@ -157,6 +223,12 @@ export class MemoryRepository implements Repository {
     return clone([...this.spots.values()]);
   }
 
+  async listSpotsByUniversity(university: string) {
+    return clone(
+      [...this.spots.values()].filter((spot) => spot.university === university),
+    );
+  }
+
   async getSpot(id: string) {
     const spot = this.spots.get(id);
     return spot ? clone(spot) : null;
@@ -195,7 +267,15 @@ export class MemoryRepository implements Repository {
       throw new AppError(409, 'No parking spaces are available', 'SPOT_FULL');
     }
     spot.availableSpaces -= 1;
-    const reservation: Reservation = { ...input, id: randomUUID(), status: 'pending_payment', paymentStatus: 'unpaid', createdAt: new Date() };
+    const reservation: Reservation = {
+      ...input,
+      id: randomUUID(),
+      status: spot.university ? 'pending_approval' : 'pending_payment',
+      paymentStatus: 'unpaid',
+      rejectionReason: null,
+      reviewedAt: null,
+      createdAt: new Date(),
+    };
     this.reservations.set(reservation.id, clone(reservation));
     return clone(reservation);
   }
@@ -216,14 +296,23 @@ export class MemoryRepository implements Repository {
   async listAllReservations(): Promise<AdminReservation[]> {
     return [...this.reservations.values()]
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-      .map((reservation) => {
-        const user = this.users.get(reservation.userId);
-        return {
-          ...this.withSpot(reservation),
-          userName: user?.name ?? 'Unknown user',
-          userEmail: user?.email ?? '',
-        };
-      });
+      .map((reservation) => this.withUser(this.withSpot(reservation)));
+  }
+
+  async listReservationsByUniversity(university: string): Promise<AdminReservation[]> {
+    return [...this.reservations.values()]
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .filter((reservation) => this.spots.get(reservation.spotId)?.university === university)
+      .map((reservation) => this.withUser(this.withSpot(reservation)));
+  }
+
+  private withUser(reservation: ReservationWithSpot): AdminReservation {
+    const user = this.users.get(reservation.userId);
+    return {
+      ...reservation,
+      userName: user?.name ?? 'Unknown user',
+      userEmail: user?.email ?? '',
+    };
   }
 
   async getReservation(userId: string, id: string) {
@@ -231,15 +320,47 @@ export class MemoryRepository implements Repository {
     return reservation?.userId === userId ? this.withSpot(reservation) : null;
   }
 
+  async getAdminReservation(id: string) {
+    const reservation = this.reservations.get(id);
+    return reservation ? this.withUser(this.withSpot(reservation)) : null;
+  }
+
   async cancelReservation(id: string, nextPaymentStatus: Reservation['paymentStatus']) {
     const reservation = this.reservations.get(id);
     if (!reservation) return null;
-    if (reservation.status === 'pending_payment' || reservation.status === 'confirmed') {
+    if (
+      reservation.status === 'pending_approval' ||
+      reservation.status === 'pending_payment' ||
+      reservation.status === 'confirmed'
+    ) {
       const spot = this.spots.get(reservation.spotId);
       if (spot) spot.availableSpaces = Math.min(spot.totalSpaces, spot.availableSpaces + 1);
     }
     reservation.status = 'cancelled';
     reservation.paymentStatus = nextPaymentStatus;
+    this.reservations.set(id, clone(reservation));
+    return clone(reservation);
+  }
+
+  async approveReservation(id: string, expiresAt: Date) {
+    const reservation = this.reservations.get(id);
+    if (!reservation || reservation.status !== 'pending_approval') return null;
+    reservation.status = 'pending_payment';
+    reservation.expiresAt = expiresAt;
+    reservation.reviewedAt = new Date();
+    reservation.rejectionReason = null;
+    this.reservations.set(id, clone(reservation));
+    return clone(reservation);
+  }
+
+  async rejectReservation(id: string, reason: string) {
+    const reservation = this.reservations.get(id);
+    if (!reservation || reservation.status !== 'pending_approval') return null;
+    const spot = this.spots.get(reservation.spotId);
+    if (spot) spot.availableSpaces = Math.min(spot.totalSpaces, spot.availableSpaces + 1);
+    reservation.status = 'rejected';
+    reservation.rejectionReason = reason;
+    reservation.reviewedAt = new Date();
     this.reservations.set(id, clone(reservation));
     return clone(reservation);
   }
@@ -284,16 +405,29 @@ export class MemoryRepository implements Repository {
   async listAllPayments(): Promise<AdminPayment[]> {
     return [...this.payments.values()]
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-      .map((payment) => {
-        const user = this.users.get(payment.userId);
+      .map((payment) => this.adminPayment(payment));
+  }
+
+  async listPaymentsByUniversity(university: string): Promise<AdminPayment[]> {
+    return [...this.payments.values()]
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .filter((payment) => {
         const reservation = this.reservations.get(payment.reservationId);
-        return {
-          ...clone(payment),
-          userName: user?.name ?? 'Unknown user',
-          userEmail: user?.email ?? '',
-          reservationStatus: reservation?.status ?? 'cancelled',
-        };
-      });
+        const spot = reservation ? this.spots.get(reservation.spotId) : undefined;
+        return spot?.university === university;
+      })
+      .map((payment) => this.adminPayment(payment));
+  }
+
+  private adminPayment(payment: Payment): AdminPayment {
+    const user = this.users.get(payment.userId);
+    const reservation = this.reservations.get(payment.reservationId);
+    return {
+      ...clone(payment),
+      userName: user?.name ?? 'Unknown user',
+      userEmail: user?.email ?? '',
+      reservationStatus: reservation?.status ?? 'cancelled',
+    };
   }
 
   async findPaymentByTracker(tracker: string) {
@@ -341,7 +475,13 @@ export class MemoryRepository implements Repository {
   async expirePendingReservations(now: Date) {
     let expired = 0;
     for (const reservation of this.reservations.values()) {
-      if (reservation.status !== 'pending_payment' || reservation.expiresAt > now) continue;
+      if (
+        (reservation.status !== 'pending_approval' &&
+          reservation.status !== 'pending_payment') ||
+        reservation.expiresAt > now
+      ) {
+        continue;
+      }
       const spot = this.spots.get(reservation.spotId);
       if (spot) spot.availableSpaces = Math.min(spot.totalSpaces, spot.availableSpaces + 1);
       reservation.status = 'expired';

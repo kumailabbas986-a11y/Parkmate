@@ -4,9 +4,12 @@ import { AppError } from '../errors.js';
 import type { AuthService } from '../services/auth.js';
 import type { NewParkingSpot } from '../types.js';
 import type { Repository } from '../store/types.js';
+import { UNIVERSITIES } from '../universities.js';
 import { requireAdmin, requireAuth } from './auth-middleware.js';
 
-const spotSchema = z.object({
+export const universitySchema = z.enum(UNIVERSITIES);
+
+export const spotSchema = z.object({
   name: z.string().trim().min(2).max(160),
   landmark: z.string().trim().min(2).max(200),
   address: z.string().trim().min(2).max(240),
@@ -17,6 +20,7 @@ const spotSchema = z.object({
   vehicleTypes: z.string().trim().min(1).max(120),
   rating: z.number().min(0).max(5),
   isCovered: z.boolean(),
+  university: universitySchema.nullable().optional(),
 });
 
 const updateSpotSchema = spotSchema.partial().refine(
@@ -62,6 +66,7 @@ export function spotsRouter(repo: Repository, auth: AuthService) {
     const spot = await repo.createSpot({
       ...input,
       ownerId: req.user!.userId,
+      university: input.university ?? null,
     } satisfies NewParkingSpot);
     res.status(201).json({ spot });
   });

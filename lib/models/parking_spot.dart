@@ -12,6 +12,7 @@ class ParkingSpot {
     required this.rating,
     required this.isCovered,
     required this.vehicleTypes,
+    this.university,
   });
 
   final String id;
@@ -26,6 +27,7 @@ class ParkingSpot {
   final double rating;
   final bool isCovered;
   final String vehicleTypes;
+  final String? university;
 
   String get typeLabel => isCovered ? 'Covered' : 'Outdoor';
 
@@ -52,6 +54,7 @@ class ParkingSpot {
       rating: (json['rating'] as num?)?.toDouble() ?? 0,
       isCovered: json['isCovered'] as bool? ?? false,
       vehicleTypes: json['vehicleTypes'] as String? ?? 'Car',
+      university: json['university'] as String?,
     );
   }
 
@@ -71,6 +74,7 @@ class ParkingSpot {
       rating: rating,
       isCovered: isCovered,
       vehicleTypes: vehicleTypes,
+      university: university,
     );
   }
 }
@@ -87,6 +91,7 @@ class ParkingSpotDraft {
     required this.rating,
     required this.isCovered,
     required this.vehicleTypes,
+    this.university,
   });
 
   final String name;
@@ -99,6 +104,7 @@ class ParkingSpotDraft {
   final double rating;
   final bool isCovered;
   final String vehicleTypes;
+  final String? university;
 
   factory ParkingSpotDraft.fromSpot(ParkingSpot spot) {
     return ParkingSpotDraft(
@@ -112,6 +118,7 @@ class ParkingSpotDraft {
       rating: spot.rating,
       isCovered: spot.isCovered,
       vehicleTypes: spot.vehicleTypes,
+      university: spot.university,
     );
   }
 
@@ -127,6 +134,7 @@ class ParkingSpotDraft {
       'rating': rating,
       'isCovered': isCovered,
       'vehicleTypes': vehicleTypes,
+      'university': university,
     };
   }
 }

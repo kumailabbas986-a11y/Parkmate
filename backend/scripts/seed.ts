@@ -29,6 +29,7 @@ try {
       email,
       passwordHash: await bcrypt.hash(password, 12),
       role: 'admin',
+      university: null,
       createdAt: new Date(),
     });
     console.log(`Admin account created: ${email}`);

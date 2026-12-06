@@ -9,7 +9,8 @@
     "start": "node dist/src/server.js",
     "test": "vitest run",
     "db:setup": "tsx scripts/init-db.ts",
-    "seed": "tsx scripts/seed.ts"
+    "seed": "tsx scripts/seed.ts",
+    "seed:providers": "tsx scripts/seed-providers.ts"
   },
   "dependencies": {
     "@sfpy/node-core": "^0.3.7",

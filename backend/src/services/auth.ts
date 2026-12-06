@@ -13,6 +13,7 @@ function publicUser(user: User): PublicUser {
     name: user.name,
     email: user.email,
     role: user.role,
+    university: user.university,
     createdAt: user.createdAt,
   };
 }
@@ -40,6 +41,7 @@ export class AuthService {
       email,
       passwordHash: await bcrypt.hash(input.password, 12),
       role: input.role ?? 'driver',
+      university: null,
       createdAt: new Date(),
     };
     try {
@@ -51,6 +53,37 @@ export class AuthService {
       throw error;
     }
     return { user: publicUser(user), token: this.signToken(user) };
+  }
+
+  async createProvider(input: {
+    name: string;
+    email: string;
+    password: string;
+    university: string;
+  }) {
+    const email = input.email.trim().toLowerCase();
+    const existing = await this.repo.findUserByEmail(email);
+    if (existing) {
+      throw new AppError(409, 'An account with this email already exists', 'EMAIL_EXISTS');
+    }
+    const user: User = {
+      id: randomUUID(),
+      name: input.name.trim(),
+      email,
+      passwordHash: await bcrypt.hash(input.password, 12),
+      role: 'provider',
+      university: input.university,
+      createdAt: new Date(),
+    };
+    try {
+      await this.repo.createUser(user);
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') {
+        throw new AppError(409, 'An account with this email already exists', 'EMAIL_EXISTS');
+      }
+      throw error;
+    }
+    return publicUser(user);
   }
 
   async login(email: string, password: string) {

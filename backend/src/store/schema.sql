@@ -3,7 +3,8 @@ CREATE TABLE IF NOT EXISTS users (
   name varchar(120) NOT NULL,
   email varchar(254) NOT NULL,
   password_hash text NOT NULL,
-  role varchar(20) NOT NULL DEFAULT 'driver' CHECK (role IN ('driver', 'admin')),
+  role varchar(20) NOT NULL DEFAULT 'driver' CHECK (role IN ('driver', 'provider', 'admin')),
+  university varchar(160),
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -25,6 +26,7 @@ CREATE TABLE IF NOT EXISTS parking_spots (
   rating double precision NOT NULL CHECK (rating BETWEEN 0 AND 5),
   is_covered boolean NOT NULL DEFAULT false,
   owner_id uuid REFERENCES users(id) ON DELETE SET NULL,
+  university varchar(160),
   created_at timestamptz NOT NULL DEFAULT now(),
   CHECK (available_spaces <= total_spaces)
 );
@@ -38,9 +40,11 @@ CREATE TABLE IF NOT EXISTS reservations (
   hours integer NOT NULL CHECK (hours BETWEEN 1 AND 24),
   total_price integer NOT NULL CHECK (total_price > 0),
   status varchar(30) NOT NULL DEFAULT 'pending_payment'
-    CHECK (status IN ('pending_payment', 'confirmed', 'cancelled', 'expired', 'completed')),
+    CHECK (status IN ('pending_approval', 'pending_payment', 'confirmed', 'rejected', 'cancelled', 'expired', 'completed')),
   payment_status varchar(30) NOT NULL DEFAULT 'unpaid'
     CHECK (payment_status IN ('unpaid', 'paid', 'refund_pending', 'refunded')),
+  rejection_reason text,
+  reviewed_at timestamptz,
   expires_at timestamptz NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   CHECK (ends_at > starts_at)
@@ -84,6 +88,20 @@ ALTER TABLE parking_spots ADD COLUMN IF NOT EXISTS vehicle_types varchar(120) NO
 ALTER TABLE parking_spots ALTER COLUMN walk_minutes SET DEFAULT 0;
 ALTER TABLE parking_spots ALTER COLUMN distance_km SET DEFAULT 0;
 
+-- University providers: each provider account belongs to one university.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS university varchar(160);
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+ALTER TABLE users ADD CONSTRAINT users_role_check
+  CHECK (role IN ('driver', 'provider', 'admin'));
+
+ALTER TABLE parking_spots ADD COLUMN IF NOT EXISTS university varchar(160);
+
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS rejection_reason text;
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS reviewed_at timestamptz;
+ALTER TABLE reservations DROP CONSTRAINT IF EXISTS reservations_status_check;
+ALTER TABLE reservations ADD CONSTRAINT reservations_status_check
+  CHECK (status IN ('pending_approval', 'pending_payment', 'confirmed', 'rejected', 'cancelled', 'expired', 'completed'));
+
 INSERT INTO parking_spots (
   name, landmark, address, latitude, longitude, hourly_rate,
   total_spaces, available_spaces, rating, is_covered, vehicle_types
@@ -97,6 +115,23 @@ SELECT * FROM (VALUES
   ('Playground Parking', 'Near Children’s Playground', 'F-10, Islamabad', 33.6977::double precision, 73.0162::double precision, 100, 100, 30, 4.3::double precision, false, 'Car, Van')
 ) AS seed(name, landmark, address, latitude, longitude, hourly_rate, total_spaces, available_spaces, rating, is_covered, vehicle_types)
 WHERE NOT EXISTS (SELECT 1 FROM parking_spots);
+
+-- University parking lots routed to their respective providers.
+UPDATE parking_spots
+SET university = 'Riphah International University'
+WHERE name = 'Riphah Parking Lot' AND university IS NULL;
+
+INSERT INTO parking_spots (
+  name, landmark, address, latitude, longitude, hourly_rate,
+  total_spaces, available_spaces, rating, is_covered, vehicle_types, university
+)
+SELECT * FROM (VALUES
+  ('AIOU Campus Parking', 'Allama Iqbal University', 'Sector H-8, Islamabad', 33.6859::double precision, 73.0582::double precision, 100, 45, 18, 4.4::double precision, false, 'Car, Bike', 'Allama Iqbal University'),
+  ('NUST Campus Parking', 'NUST Main Campus', 'Sector H-12, Islamabad', 33.6415::double precision, 72.9925::double precision, 120, 60, 25, 4.8::double precision, true, 'Car, Bike, Van', 'NUST'),
+  ('CUST Campus Parking', 'Capital University of Science & Technology', 'Islamabad Expressway, Islamabad', 33.5589::double precision, 73.1605::double precision, 110, 40, 15, 4.3::double precision, false, 'Car, Bike', 'CUST'),
+  ('NUTECH Campus Parking', 'National University of Technology', 'IJP Road, Sector I-12, Islamabad', 33.6590::double precision, 72.9760::double precision, 90, 35, 12, 4.2::double precision, false, 'Car, Bike', 'NUTECH')
+) AS seed(name, landmark, address, latitude, longitude, hourly_rate, total_spaces, available_spaces, rating, is_covered, vehicle_types, university)
+WHERE NOT EXISTS (SELECT 1 FROM parking_spots p WHERE p.name = seed.name);
 
 -- The API connects directly as the database owner. Supabase's public Data API
 -- must not expose these tables without policies, so deny it by default.

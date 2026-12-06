@@ -19,6 +19,7 @@ export interface Repository {
   listUsers(): Promise<User[]>;
 
   listSpots(): Promise<ParkingSpot[]>;
+  listSpotsByUniversity(university: string): Promise<ParkingSpot[]>;
   getSpot(id: string): Promise<ParkingSpot | null>;
   createSpot(spot: NewParkingSpot): Promise<ParkingSpot>;
   updateSpot(id: string, spot: Partial<NewParkingSpot>): Promise<ParkingSpot | null>;
@@ -35,11 +36,15 @@ export interface Repository {
   }): Promise<Reservation>;
   listReservations(userId: string): Promise<ReservationWithSpot[]>;
   listAllReservations(): Promise<AdminReservation[]>;
+  listReservationsByUniversity(university: string): Promise<AdminReservation[]>;
   getReservation(userId: string, id: string): Promise<ReservationWithSpot | null>;
+  getAdminReservation(id: string): Promise<AdminReservation | null>;
   cancelReservation(
     id: string,
     nextPaymentStatus: Reservation['paymentStatus'],
   ): Promise<Reservation | null>;
+  approveReservation(id: string, expiresAt: Date): Promise<Reservation | null>;
+  rejectReservation(id: string, reason: string): Promise<Reservation | null>;
   updateReservationPaymentStatus(
     id: string,
     paymentStatus: Reservation['paymentStatus'],
@@ -50,6 +55,7 @@ export interface Repository {
   getPayment(id: string): Promise<Payment | null>;
   getPaymentByReservation(reservationId: string): Promise<Payment | null>;
   listAllPayments(): Promise<AdminPayment[]>;
+  listPaymentsByUniversity(university: string): Promise<AdminPayment[]>;
   findPaymentByTracker(tracker: string): Promise<PaymentWithReservation | null>;
   settlePayment(
     tracker: string,

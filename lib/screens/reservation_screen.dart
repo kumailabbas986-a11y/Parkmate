@@ -185,7 +185,8 @@ class _ReservationScreenState extends State<ReservationScreen> {
                           ? () => _pay(reservation)
                           : null,
                       onCancel:
-                          reservation.status == 'pending_payment' ||
+                          reservation.status == 'pending_approval' ||
+                              reservation.status == 'pending_payment' ||
                               reservation.status == 'confirmed'
                           ? () => _cancel(reservation)
                           : null,
@@ -217,13 +218,17 @@ class _ReservationCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final statusColor = switch (reservation.status) {
       'confirmed' => AppColors.tealDark,
+      'pending_approval' => AppColors.orange,
       'pending_payment' => AppColors.orange,
+      'rejected' => const Color(0xFFB5473F),
       'cancelled' || 'expired' => AppColors.secondaryText,
       _ => AppColors.tealDark,
     };
     final statusIcon = switch (reservation.status) {
       'confirmed' => Icons.check_circle_rounded,
+      'pending_approval' => Icons.hourglass_top_rounded,
       'pending_payment' => Icons.schedule_rounded,
+      'rejected' => Icons.block_rounded,
       'cancelled' => Icons.cancel_outlined,
       'expired' => Icons.timer_off_outlined,
       _ => Icons.info_outline_rounded,
@@ -404,9 +409,15 @@ class _ReservationCard extends StatelessWidget {
 
   static String _statusMessage(Reservation reservation) {
     return switch (reservation.status) {
+      'pending_approval' =>
+        'Waiting for the campus provider to approve your request.',
       'pending_payment' =>
         'Complete payment before the hold expires to confirm your space.',
       'confirmed' => 'Your parking space is confirmed.',
+      'rejected' =>
+        reservation.rejectionReason == null
+            ? 'The campus provider declined this request.'
+            : 'Declined: ${reservation.rejectionReason}',
       'cancelled' =>
         reservation.paymentStatus == 'refund_pending'
             ? 'Reservation cancelled. The refund is being processed.'

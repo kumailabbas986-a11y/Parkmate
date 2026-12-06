@@ -4,12 +4,16 @@ class AppUser {
     required this.name,
     required this.email,
     required this.role,
+    this.university,
   });
 
   final String id;
   final String name;
   final String email;
   final String role;
+  final String? university;
+
+  bool get isProvider => role == 'provider';
 
   factory AppUser.fromJson(Map<String, dynamic> json) {
     return AppUser(
@@ -17,6 +21,7 @@ class AppUser {
       name: json['name'] as String? ?? 'Driver',
       email: json['email'] as String? ?? '',
       role: json['role'] as String? ?? 'driver',
+      university: json['university'] as String?,
     );
   }
 }

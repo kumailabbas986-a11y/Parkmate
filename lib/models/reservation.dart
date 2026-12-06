@@ -12,6 +12,7 @@ class Reservation {
     required this.paymentStatus,
     required this.expiresAt,
     required this.createdAt,
+    this.rejectionReason,
     this.spot,
   });
 
@@ -25,15 +26,20 @@ class Reservation {
   final String paymentStatus;
   final DateTime expiresAt;
   final DateTime createdAt;
+  final String? rejectionReason;
   final ParkingSpot? spot;
 
+  bool get isPendingApproval => status == 'pending_approval';
   bool get isPendingPayment => status == 'pending_payment';
   bool get isConfirmed => status == 'confirmed';
+  bool get isRejected => status == 'rejected';
 
   String get statusLabel {
     return switch (status) {
+      'pending_approval' => 'Awaiting approval',
       'pending_payment' => 'Payment pending',
       'confirmed' => 'Confirmed',
+      'rejected' => 'Declined',
       'cancelled' => 'Cancelled',
       'expired' => 'Expired',
       'completed' => 'Completed',
@@ -64,6 +70,7 @@ class Reservation {
       paymentStatus: json['paymentStatus'] as String? ?? 'unpaid',
       expiresAt: DateTime.parse(json['expiresAt'] as String).toLocal(),
       createdAt: DateTime.parse(json['createdAt'] as String).toLocal(),
+      rejectionReason: json['rejectionReason'] as String?,
       spot: spotJson is Map<String, dynamic>
           ? ParkingSpot.fromJson(spotJson)
           : null,
@@ -82,6 +89,7 @@ class Reservation {
       paymentStatus: paymentStatus,
       expiresAt: expiresAt,
       createdAt: createdAt,
+      rejectionReason: rejectionReason,
       spot: value,
     );
   }

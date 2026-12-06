@@ -106,7 +106,11 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     if (didReserve == true) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Your reservation is confirmed.')),
+        const SnackBar(
+          content: Text(
+            'Reservation created. Check My reservations for updates.',
+          ),
+        ),
       );
     }
   }
