@@ -183,7 +183,7 @@ The collection does not expose the payment tracker or gateway payload. Those sta
 
 1. Push the project to GitHub. The backend can live in a `backend` folder.
 2. In Vercel, **Add New -> Project**, import the repository and set **Root Directory** to `backend`.
-3. Framework preset: **Other**.
+3. Framework preset: **Express**. Vercel runs `src/server.ts` as the function entry.
 4. Add environment variables:
 
    ```text
