@@ -91,6 +91,19 @@ export function createApp(dependencies: AppDependencies = {}) {
     });
   });
 
+  app.get('/', (_req, res) => {
+    res.json({
+      service: 'ParkMate API',
+      status: 'ok',
+      message: 'ParkMate backend is running. Open the mobile app to use it.',
+      endpoints: {
+        health: '/api/health',
+        spots: '/api/spots',
+        login: '/api/auth/login',
+      },
+    });
+  });
+
   app.use(
     '/api/payments/webhook',
     express.raw({ type: 'application/json', limit: '250kb' }),
