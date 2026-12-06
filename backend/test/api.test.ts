@@ -1,7 +1,7 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/create-app.js';
 import { PaymentVerificationError } from '../src/errors.js';
 import { MockPaymentGateway } from '../src/payments/mock.js';
 import { MemoryRepository } from '../src/store/memory.js';
