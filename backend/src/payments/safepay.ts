@@ -91,8 +91,14 @@ export class SafepayGateway implements PaymentGateway {
     }
 
     const passportResponse = await this.client.client.passport.create();
-    const passport = unwrap(passportResponse);
-    const tbt = stringOrNull(passport.token) ?? stringOrNull(passport.tbt);
+    const passportBody = record(passportResponse);
+    const passportData = passportBody.data;
+    const passport = record(passportData);
+    // The passport API returns the token itself under `data`, not an object.
+    const tbt =
+      stringOrNull(passportData) ??
+      stringOrNull(passport.token) ??
+      stringOrNull(passport.tbt);
     if (!tbt) {
       throw new AppError(502, 'Safepay did not return a checkout token', 'PAYMENT_PROVIDER_ERROR');
     }
