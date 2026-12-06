@@ -202,7 +202,7 @@ The collection does not expose the payment tracker or gateway payload. Those sta
 
    Use the **transaction pooler** (`6543`) for `DATABASE_URL` on Vercel. Serverless functions open many short connections and exhaust direct/session limits.
 
-5. Deploy. All routes are rewritten to `api/index.ts`.
+5. Deploy. Vercel's Express preset runs `src/server.ts` as a single function; no output directory is needed.
 6. Verify `https://<your-project>.vercel.app/api/health`, then run the Postman collection against that URL.
 
 `PUBLIC_APP_URL` must be the final Vercel URL before testing payments, because Safepay redirects back to `/api/payments/return/success` or `/api/payments/return/cancel` on that host.
