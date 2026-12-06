@@ -55,10 +55,14 @@ export function adminRouter(repo: Repository, auth: AuthService) {
     }
     if (user.role === 'provider') {
       const spots = await repo.listSpots();
-      if (spots.some((spot) => spot.ownerId === id)) {
+      if (
+        spots.some(
+          (spot) => spot.university === user.university || spot.ownerId === id,
+        )
+      ) {
         throw new AppError(
           409,
-          'This provider still manages parking spots. Delete or reassign those spots first.',
+          'This provider still has parking spots for their campus. Delete or reassign those spots first.',
           'PROVIDER_HAS_SPOTS',
         );
       }

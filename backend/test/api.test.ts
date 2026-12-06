@@ -709,6 +709,17 @@ describe('ParkMate API', () => {
       .set('Authorization', `Bearer ${admin}`);
     expect(selfDelete.status).toBe(400);
 
+    await createProvider(admin, 'Riphah International University');
+    const riphahUser = (await context.repo.listUsers()).find(
+      (user) =>
+        user.role === 'provider' &&
+        user.university === 'Riphah International University',
+    );
+    const seededCampusBlocked = await context.api
+      .delete(`/api/admin/users/${riphahUser!.id}`)
+      .set('Authorization', `Bearer ${admin}`);
+    expect(seededCampusBlocked.status).toBe(409);
+
     const driverDelete = await context.api
       .delete(`/api/admin/users/${driver.user.id}`)
       .set('Authorization', `Bearer ${admin}`);
@@ -747,6 +758,12 @@ describe('ParkMate API', () => {
     await context.api
       .delete(`/api/provider/spots/${spot.body.spot.id}`)
       .set('Authorization', `Bearer ${providerToken}`);
+    const remainingNutech = (await context.repo.listSpots()).find(
+      (item) => item.university === 'NUTECH',
+    );
+    await context.api
+      .delete(`/api/spots/${remainingNutech!.id}`)
+      .set('Authorization', `Bearer ${admin}`);
     const removed = await context.api
       .delete(`/api/admin/users/${providerUser!.id}`)
       .set('Authorization', `Bearer ${admin}`);
