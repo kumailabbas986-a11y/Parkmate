@@ -17,6 +17,7 @@ export interface Repository {
   findUserByEmail(email: string): Promise<User | null>;
   findUserById(id: string): Promise<User | null>;
   listUsers(): Promise<User[]>;
+  deleteUser(id: string): Promise<boolean>;
 
   listSpots(): Promise<ParkingSpot[]>;
   listSpotsByUniversity(university: string): Promise<ParkingSpot[]>;

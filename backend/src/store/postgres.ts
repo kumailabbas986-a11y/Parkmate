@@ -185,6 +185,11 @@ export class PostgresRepository implements Repository {
     return result.rows.map(userFromRow);
   }
 
+  async deleteUser(id: string) {
+    const result = await this.pool.query('DELETE FROM users WHERE id = $1', [id]);
+    return (result.rowCount ?? 0) > 0;
+  }
+
   async listSpots() {
     const result = await this.pool.query('SELECT * FROM parking_spots ORDER BY created_at, id');
     return result.rows.map(spotFromRow);

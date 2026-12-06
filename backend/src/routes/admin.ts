@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { AppError } from '../errors.js';
 import type { AuthService } from '../services/auth.js';
 import type { Repository } from '../store/types.js';
 import { adminPayment, publicUser } from '../serializers.js';
@@ -12,6 +13,8 @@ const providerSchema = z.object({
   password: z.string().min(8).max(72),
   university: universitySchema,
 });
+
+const idSchema = z.string().uuid();
 
 export function adminRouter(repo: Repository, auth: AuthService) {
   const router = Router();
@@ -28,6 +31,40 @@ export function adminRouter(repo: Repository, auth: AuthService) {
   router.get('/users', async (_req, res) => {
     const users = await repo.listUsers();
     res.json({ users: users.map(publicUser) });
+  });
+
+  router.delete('/users/:id', async (req, res) => {
+    const id = idSchema.parse(req.params.id);
+    const user = await repo.findUserById(id);
+    if (!user) {
+      throw new AppError(404, 'User not found', 'USER_NOT_FOUND');
+    }
+    if (user.id === req.user!.userId) {
+      throw new AppError(
+        400,
+        'You cannot delete your own account',
+        'CANNOT_DELETE_SELF',
+      );
+    }
+    if (user.role === 'admin') {
+      throw new AppError(
+        403,
+        'Admin accounts cannot be deleted',
+        'ADMIN_PROTECTED',
+      );
+    }
+    if (user.role === 'provider') {
+      const spots = await repo.listSpots();
+      if (spots.some((spot) => spot.ownerId === id)) {
+        throw new AppError(
+          409,
+          'This provider still manages parking spots. Delete or reassign those spots first.',
+          'PROVIDER_HAS_SPOTS',
+        );
+      }
+    }
+    await repo.deleteUser(id);
+    res.status(204).end();
   });
 
   router.get('/providers', async (_req, res) => {

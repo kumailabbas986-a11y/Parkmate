@@ -191,6 +191,10 @@ class ApiClient {
         .toList();
   }
 
+  Future<void> deleteAdminUser(String id) async {
+    await _request('DELETE', '/api/admin/users/$id', auth: true);
+  }
+
   Future<AdminUser> createProviderAccount({
     required String name,
     required String email,

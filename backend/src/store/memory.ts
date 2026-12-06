@@ -219,6 +219,20 @@ export class MemoryRepository implements Repository {
     );
   }
 
+  async deleteUser(id: string) {
+    if (!this.users.delete(id)) return false;
+    for (const [reservationId, reservation] of this.reservations) {
+      if (reservation.userId === id) this.reservations.delete(reservationId);
+    }
+    for (const [paymentId, payment] of this.payments) {
+      if (payment.userId === id) this.payments.delete(paymentId);
+    }
+    for (const spot of this.spots.values()) {
+      if (spot.ownerId === id) spot.ownerId = null;
+    }
+    return true;
+  }
+
   async listSpots() {
     return clone([...this.spots.values()]);
   }

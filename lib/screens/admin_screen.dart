@@ -270,6 +270,47 @@ class _ConsoleScreenState extends State<ConsoleScreen>
     }
   }
 
+  Future<void> _deleteUser(AdminUser user) async {
+    final detail = user.role == 'provider'
+        ? 'Their parking spots must be deleted or reassigned first.'
+        : 'Their bookings and payment history are removed too.';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Delete ${user.name}?'),
+        content: Text(
+          '${user.email} will no longer be able to sign in. '
+          'This cannot be undone. $detail',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Keep account'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFB5473F),
+            ),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await ApiClient.instance.deleteAdminUser(user.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('${user.name} deleted.')));
+      await _load(showSpinner: false);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
+    }
+  }
+
   Future<void> _signOut() async {
     await ApiClient.instance.logout();
     if (!mounted) return;
@@ -435,7 +476,12 @@ class _ConsoleScreenState extends State<ConsoleScreen>
                         ),
                         _PaymentsTab(payments: _payments, onRefresh: _load),
                         if (!_isProvider)
-                          _UsersTab(users: _users, onRefresh: _load),
+                          _UsersTab(
+                            users: _users,
+                            onRefresh: _load,
+                            onDelete: _deleteUser,
+                            currentUserId: ApiClient.instance.currentUser?.id,
+                          ),
                         if (!_isProvider)
                           _ProvidersTab(
                             providers: _providers,
@@ -1305,10 +1351,17 @@ class _PaymentsTab extends StatelessWidget {
 }
 
 class _UsersTab extends StatelessWidget {
-  const _UsersTab({required this.users, required this.onRefresh});
+  const _UsersTab({
+    required this.users,
+    required this.onRefresh,
+    required this.onDelete,
+    this.currentUserId,
+  });
 
   final List<AdminUser> users;
   final Future<void> Function() onRefresh;
+  final ValueChanged<AdminUser> onDelete;
+  final String? currentUserId;
 
   @override
   Widget build(BuildContext context) {
@@ -1406,11 +1459,23 @@ class _UsersTab extends StatelessWidget {
                   ),
                 ),
                 _StatusChip(
-                  label: user.isAdmin ? 'Admin' : 'Driver',
-                  color: user.isAdmin
-                      ? AppColors.tealDark
-                      : AppColors.secondaryText,
+                  label: user.roleLabel,
+                  color: user.role == 'driver'
+                      ? AppColors.secondaryText
+                      : AppColors.tealDark,
                 ),
+                if (user.role != 'admin' && user.id != currentUserId) ...[
+                  const SizedBox(width: 4),
+                  IconButton(
+                    tooltip: 'Delete account',
+                    onPressed: () => onDelete(user),
+                    icon: const Icon(
+                      Icons.delete_outline_rounded,
+                      color: AppColors.orange,
+                      size: 20,
+                    ),
+                  ),
+                ],
               ],
             ),
           );

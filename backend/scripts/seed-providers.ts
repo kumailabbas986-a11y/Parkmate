@@ -17,18 +17,18 @@ if (password.length < 8) {
 }
 
 const slugByUniversity: Record<(typeof UNIVERSITIES)[number], string> = {
-  'Riphah International University': 'riphah',
-  'Allama Iqbal University': 'aiou',
-  NUST: 'nust',
-  CUST: 'cust',
-  NUTECH: 'nutech',
+  'Riphah International University': 'ProviderRIU',
+  'Allama Iqbal University': 'ProviderAIOU',
+  NUST: 'ProviderNUST',
+  CUST: 'ProviderCUST',
+  NUTECH: 'ProviderNUTECH',
 };
 
 const repo = new PostgresRepository(connectionString);
 try {
   const passwordHash = await bcrypt.hash(password, 12);
   for (const university of UNIVERSITIES) {
-    const email = `${slugByUniversity[university]}.provider@parkmate.pk`;
+    const email = `${slugByUniversity[university]}@parkmate.pk`;
     const existing = await repo.findUserByEmail(email);
     if (existing) {
       console.log(`Provider already exists: ${email}`);

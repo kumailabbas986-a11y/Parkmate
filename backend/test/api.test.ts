@@ -698,4 +698,63 @@ describe('ParkMate API', () => {
     expect(retry.body.payment.id).toBe(firstCheckout.body.payment.id);
     expect(retry.body.checkoutUrl).toContain('/api/payments/mock/checkout');
   });
+
+  it('lets admins remove users but protects admins and providers with spots', async () => {
+    const admin = await adminToken();
+    const adminUser = await context.repo.findUserByEmail('admin@example.com');
+    const driver = await register(context.api, 'delete-me@example.com');
+
+    const selfDelete = await context.api
+      .delete(`/api/admin/users/${adminUser!.id}`)
+      .set('Authorization', `Bearer ${admin}`);
+    expect(selfDelete.status).toBe(400);
+
+    const driverDelete = await context.api
+      .delete(`/api/admin/users/${driver.user.id}`)
+      .set('Authorization', `Bearer ${admin}`);
+    expect(driverDelete.status).toBe(204);
+    const login = await context.api
+      .post('/api/auth/login')
+      .send({ email: 'delete-me@example.com', password: 'correct-horse-battery' });
+    expect(login.status).toBe(401);
+
+    const providerToken = await createProvider(admin, 'NUTECH');
+    const spot = await context.api
+      .post('/api/provider/spots')
+      .set('Authorization', `Bearer ${providerToken}`)
+      .send({
+        name: 'NUTECH Overflow Lot',
+        landmark: 'NUTECH back gate',
+        address: 'IJP Road, I-12',
+        latitude: 33.65,
+        longitude: 72.98,
+        hourlyRate: 70,
+        totalSpaces: 8,
+        vehicleTypes: 'Car',
+        rating: 4,
+        isCovered: false,
+      });
+    expect(spot.status).toBe(201);
+
+    const providerUser = (await context.repo.listUsers()).find(
+      (user) => user.role === 'provider' && user.university === 'NUTECH',
+    );
+    const blocked = await context.api
+      .delete(`/api/admin/users/${providerUser!.id}`)
+      .set('Authorization', `Bearer ${admin}`);
+    expect(blocked.status).toBe(409);
+
+    await context.api
+      .delete(`/api/provider/spots/${spot.body.spot.id}`)
+      .set('Authorization', `Bearer ${providerToken}`);
+    const removed = await context.api
+      .delete(`/api/admin/users/${providerUser!.id}`)
+      .set('Authorization', `Bearer ${admin}`);
+    expect(removed.status).toBe(204);
+
+    const forbidden = await context.api
+      .delete('/api/admin/users/00000000-0000-4000-8000-000000000000')
+      .set('Authorization', `Bearer ${driver.token}`);
+    expect(forbidden.status).toBe(403);
+  });
 });
