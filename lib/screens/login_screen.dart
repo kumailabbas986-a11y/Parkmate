@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart' show SystemChrome, SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
@@ -96,6 +97,10 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  static const String _googleServerClientId =
+      '950880398687-mgv2e355eplt2cof0mhff9l1mg4a16us.apps.googleusercontent.com';
+  static Future<void>? _googleSignInInit;
+
   Future<void> _signInWithGoogle() async {
     if (_submitting || _googleSubmitting) return;
     setState(() {
@@ -104,8 +109,20 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       await Firebase.initializeApp();
-      final credential = await FirebaseAuth.instance.signInWithProvider(
-        GoogleAuthProvider(),
+      _googleSignInInit ??= GoogleSignIn.instance.initialize(
+        serverClientId: _googleServerClientId,
+      );
+      await _googleSignInInit;
+      final account = await GoogleSignIn.instance.authenticate();
+      final googleIdToken = account.authentication.idToken;
+      if (googleIdToken == null) {
+        if (mounted) {
+          setState(() => _error = 'Google sign-in did not return a token.');
+        }
+        return;
+      }
+      final credential = await FirebaseAuth.instance.signInWithCredential(
+        GoogleAuthProvider.credential(idToken: googleIdToken),
       );
       final idToken = await credential.user?.getIdToken();
       if (idToken == null) {
@@ -127,6 +144,13 @@ class _LoginScreenState extends State<LoginScreen> {
         (_) => false,
         arguments: session.user.name,
       );
+    } on GoogleSignInException catch (error) {
+      if (!mounted) return;
+      if (error.code == GoogleSignInExceptionCode.canceled) {
+        setState(() => _error = null);
+      } else {
+        setState(() => _error = 'Google sign-in failed. Please try again.');
+      }
     } on FirebaseAuthException catch (error) {
       if (!mounted) return;
       if (error.code == 'canceled' || error.code == 'web-context-canceled') {
