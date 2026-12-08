@@ -287,13 +287,15 @@ export class ParkingService {
 
     if (event.type === 'payment.succeeded') {
       const status = await this.gateway.fetchStatus(event.tracker);
-      if (!status.success || status.amount === null || status.currency === null) {
+      const amount = status.amount ?? event.amount;
+      const currency = status.currency ?? event.currency;
+      if (!status.success || amount === null || currency === null) {
         throw new AppError(502, 'Payment is not confirmed by the gateway yet', 'PAYMENT_NOT_SETTLED');
       }
       let settlement = await this.repo.settlePayment(
         event.tracker,
-        status.amount,
-        status.currency,
+        amount,
+        currency,
         status.payload,
       );
       if (settlement.requiresRefund) {

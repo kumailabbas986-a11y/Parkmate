@@ -30,6 +30,14 @@ function numberOrNull(value: unknown): number | null {
   return Number.isFinite(number) ? number : null;
 }
 
+function amountCurrency(value: unknown) {
+  const source = record(value);
+  return {
+    amount: numberOrNull(source.amount),
+    currency: stringOrNull(source.currency),
+  };
+}
+
 export class SafepayGateway implements PaymentGateway {
   readonly provider = 'safepay';
   private readonly client: Safepay;
@@ -107,7 +115,7 @@ export class SafepayGateway implements PaymentGateway {
       env: this.environment,
       tbt,
       tracker,
-      source: 'mobile',
+      source: 'hosted',
       redirect_url: this.redirectUrl,
       cancel_url: this.cancelUrl,
     });
@@ -125,12 +133,19 @@ export class SafepayGateway implements PaymentGateway {
     const response = await this.client.reporter.payments.fetch(tracker);
     const payload = unwrap(response);
     const state = String(payload.state ?? 'UNKNOWN');
+    // The tracker does not expose top-level amount/currency: they live under
+    // purchase_totals.quote_amount (and mirrors) or charge.amount.
+    const top = amountCurrency(payload);
+    const totals = record(payload.purchase_totals);
+    const quote = amountCurrency(totals.quote_amount);
+    const base = amountCurrency(totals.base_amount);
+    const charge = amountCurrency(record(payload.charge).amount);
     return {
       state,
       success: state === 'TRACKER_ENDED' || state === 'TRACKER_COMPLETED',
       failed: state === 'TRACKER_FAILED' || state === 'TRACKER_VOIDED',
-      amount: numberOrNull(payload.amount),
-      currency: stringOrNull(payload.currency),
+      amount: top.amount ?? quote.amount ?? base.amount ?? charge.amount,
+      currency: top.currency ?? quote.currency ?? base.currency ?? charge.currency,
       payload: payload as UnknownRecord,
     };
   }
