@@ -10,6 +10,14 @@ export interface User {
   createdAt: Date;
 }
 
+export interface PasswordResetRecord {
+  email: string;
+  otpHash: string;
+  expiresAt: Date;
+  attempts: number;
+  sentAt: Date;
+}
+
 export interface PublicUser {
   id: string;
   name: string;

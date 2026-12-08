@@ -5,6 +5,7 @@ import type {
   AdminReservation,
   NewParkingSpot,
   ParkingSpot,
+  PasswordResetRecord,
   Payment,
   Reservation,
   ReservationWithSpot,
@@ -187,6 +188,64 @@ export class PostgresRepository implements Repository {
 
   async deleteUser(id: string) {
     const result = await this.pool.query('DELETE FROM users WHERE id = $1', [id]);
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async updateUserPassword(userId: string, passwordHash: string) {
+    const result = await this.pool.query(
+      'UPDATE users SET password_hash = $2 WHERE id = $1',
+      [userId, passwordHash],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async upsertPasswordReset(
+    email: string,
+    otpHash: string,
+    expiresAt: Date,
+    sentAt: Date,
+  ) {
+    await this.pool.query(
+      `INSERT INTO password_resets (email, otp_hash, expires_at, attempts, sent_at)
+       VALUES ($1, $2, $3, 0, $4)
+       ON CONFLICT (email) DO UPDATE SET
+         otp_hash = EXCLUDED.otp_hash,
+         expires_at = EXCLUDED.expires_at,
+         attempts = 0,
+         sent_at = EXCLUDED.sent_at`,
+      [email.toLowerCase(), otpHash, expiresAt, sentAt],
+    );
+  }
+
+  async getPasswordReset(email: string) {
+    const result = await this.pool.query(
+      'SELECT * FROM password_resets WHERE lower(email) = lower($1)',
+      [email],
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    const record: PasswordResetRecord = {
+      email: String(row.email),
+      otpHash: String(row.otp_hash),
+      expiresAt: new Date(row.expires_at),
+      attempts: Number(row.attempts),
+      sentAt: new Date(row.sent_at),
+    };
+    return record;
+  }
+
+  async incrementPasswordResetAttempts(email: string) {
+    await this.pool.query(
+      'UPDATE password_resets SET attempts = attempts + 1 WHERE lower(email) = lower($1)',
+      [email],
+    );
+  }
+
+  async deletePasswordReset(email: string) {
+    const result = await this.pool.query(
+      'DELETE FROM password_resets WHERE lower(email) = lower($1)',
+      [email],
+    );
     return (result.rowCount ?? 0) > 0;
   }
 

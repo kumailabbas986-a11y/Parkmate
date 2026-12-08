@@ -143,6 +143,37 @@ class ApiClient {
     return _saveSession(AuthSession.fromJson(json));
   }
 
+  Future<void> requestPasswordReset(String email) async {
+    await _request(
+      'POST',
+      '/api/auth/forgot-password',
+      auth: false,
+      body: {'email': email.trim()},
+    );
+  }
+
+  Future<AuthSession> verifyPasswordResetOtp({
+    required String email,
+    required String otp,
+  }) async {
+    final json = await _request(
+      'POST',
+      '/api/auth/verify-reset-otp',
+      auth: false,
+      body: {'email': email.trim(), 'otp': otp.trim()},
+    );
+    return _saveSession(AuthSession.fromJson(json));
+  }
+
+  Future<void> changePassword(String newPassword) async {
+    await _request(
+      'POST',
+      '/api/auth/password',
+      auth: true,
+      body: {'newPassword': newPassword},
+    );
+  }
+
   Future<List<ParkingSpot>> fetchSpots() async {
     final json = await _request('GET', '/api/spots', auth: false);
     final spots = json['spots'] as List<dynamic>? ?? const [];

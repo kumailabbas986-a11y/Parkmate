@@ -423,6 +423,24 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
             ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: _submitting || _googleSubmitting
+                    ? null
+                    : () => Navigator.of(context).pushNamed('/forgot'),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.tealDark,
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text(
+                  'Forgot password?',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                ),
+              ),
+            ),
             if (_error != null) ...[
               const SizedBox(height: 15),
               Container(

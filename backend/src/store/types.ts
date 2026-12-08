@@ -3,6 +3,7 @@ import type {
   AdminReservation,
   NewParkingSpot,
   ParkingSpot,
+  PasswordResetRecord,
   Payment,
   PaymentWithReservation,
   Reservation,
@@ -18,6 +19,17 @@ export interface Repository {
   findUserById(id: string): Promise<User | null>;
   listUsers(): Promise<User[]>;
   deleteUser(id: string): Promise<boolean>;
+  updateUserPassword(userId: string, passwordHash: string): Promise<boolean>;
+
+  upsertPasswordReset(
+    email: string,
+    otpHash: string,
+    expiresAt: Date,
+    sentAt: Date,
+  ): Promise<void>;
+  getPasswordReset(email: string): Promise<PasswordResetRecord | null>;
+  incrementPasswordResetAttempts(email: string): Promise<void>;
+  deletePasswordReset(email: string): Promise<boolean>;
 
   getSeenTimestamps(
     userId: string,

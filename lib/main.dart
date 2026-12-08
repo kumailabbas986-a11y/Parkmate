@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'models/app_user.dart';
 import 'screens/admin_screen.dart';
+import 'screens/forgot_password_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/register_screen.dart';
@@ -89,6 +90,11 @@ class _SmartParkingAppState extends State<SmartParkingApp> {
       case '/register':
         return MaterialPageRoute<void>(
           builder: (_) => const RegisterScreen(),
+          settings: settings,
+        );
+      case '/forgot':
+        return MaterialPageRoute<void>(
+          builder: (_) => const ForgotPasswordScreen(),
           settings: settings,
         );
       case '/admin':

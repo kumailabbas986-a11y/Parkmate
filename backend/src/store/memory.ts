@@ -5,6 +5,7 @@ import type {
   AdminReservation,
   NewParkingSpot,
   ParkingSpot,
+  PasswordResetRecord,
   Payment,
   Reservation,
   ReservationWithSpot,
@@ -172,6 +173,7 @@ function clone<T>(value: T): T {
 
 export class MemoryRepository implements Repository {
   private readonly users = new Map<string, User>();
+  private readonly passwordResets = new Map<string, PasswordResetRecord>();
   private readonly spots = new Map<string, ParkingSpot>();
   private readonly reservations = new Map<string, Reservation>();
   private readonly payments = new Map<string, Payment>();
@@ -247,6 +249,42 @@ export class MemoryRepository implements Repository {
       if (owners.size === 0) this.deviceTokens.delete(token);
     }
     return true;
+  }
+
+  async updateUserPassword(userId: string, passwordHash: string) {
+    const user = this.users.get(userId);
+    if (!user) return false;
+    user.passwordHash = passwordHash;
+    return true;
+  }
+
+  async upsertPasswordReset(
+    email: string,
+    otpHash: string,
+    expiresAt: Date,
+    sentAt: Date,
+  ) {
+    this.passwordResets.set(email.toLowerCase(), {
+      email: email.toLowerCase(),
+      otpHash,
+      expiresAt,
+      attempts: 0,
+      sentAt,
+    });
+  }
+
+  async getPasswordReset(email: string) {
+    const record = this.passwordResets.get(email.toLowerCase());
+    return record ? clone(record) : null;
+  }
+
+  async incrementPasswordResetAttempts(email: string) {
+    const record = this.passwordResets.get(email.toLowerCase());
+    if (record) record.attempts += 1;
+  }
+
+  async deletePasswordReset(email: string) {
+    return this.passwordResets.delete(email.toLowerCase());
   }
 
   private seenFor(userId: string) {

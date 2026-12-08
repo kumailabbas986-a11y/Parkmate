@@ -161,3 +161,13 @@ ALTER TABLE device_tokens ENABLE ROW LEVEL SECURITY;
 -- Driver reminders before a payment hold expires.
 ALTER TABLE reservations ADD COLUMN IF NOT EXISTS reminder_sent_at timestamptz;
 
+
+-- Password reset one-time codes (hashed, 10-minute lifetime, 5 attempts).
+CREATE TABLE IF NOT EXISTS password_resets (
+  email text PRIMARY KEY,
+  otp_hash text NOT NULL,
+  expires_at timestamptz NOT NULL,
+  attempts integer NOT NULL DEFAULT 0,
+  sent_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE password_resets ENABLE ROW LEVEL SECURITY;

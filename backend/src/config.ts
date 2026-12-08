@@ -21,6 +21,8 @@ export const config = {
   currency: process.env.CURRENCY ?? 'PKR',
   paymentProvider: process.env.PAYMENT_PROVIDER ?? 'mock',
   firebaseServiceAccount: process.env.FIREBASE_SERVICE_ACCOUNT_JSON ?? '',
+  gmailUser: process.env.GMAIL_USER ?? '',
+  gmailAppPassword: process.env.GMAIL_APP_PASSWORD ?? '',
   safepay: {
     secretKey: process.env.SAFEPAY_SECRET_KEY ?? '',
     apiKey: process.env.SAFEPAY_API_KEY ?? '',

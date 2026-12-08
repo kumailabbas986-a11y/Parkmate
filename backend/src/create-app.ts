@@ -17,6 +17,7 @@ import type { Repository } from './store/types.js';
 import { AuthService } from './services/auth.js';
 import { ParkingService } from './services/parking.js';
 import { PushService } from './services/push.js';
+import { MailService } from './services/mail.js';
 import { verifyGoogleIdToken } from './services/firebase.js';
 import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
@@ -50,7 +51,16 @@ export function createApp(dependencies: AppDependencies = {}) {
       ? new PostgresRepository(config.databaseUrl)
       : new MemoryRepository());
   const gateway = dependencies.gateway ?? createPaymentGateway();
-  const auth = new AuthService(repository, dependencies.jwtSecret ?? config.jwtSecret);
+  const mail = new MailService(
+    config.gmailUser,
+    config.gmailAppPassword,
+    config.nodeEnv !== 'production',
+  );
+  const auth = new AuthService(
+    repository,
+    dependencies.jwtSecret ?? config.jwtSecret,
+    mail,
+  );
   const push = new PushService(repository, config.firebaseServiceAccount);
   const parking = new ParkingService(repository, gateway, {
     holdMinutes: dependencies.holdMinutes ?? config.holdMinutes,

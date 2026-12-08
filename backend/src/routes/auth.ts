@@ -17,6 +17,19 @@ const loginSchema = z.object({
 
 const googleSchema = z.object({ idToken: z.string().min(20).max(8192) });
 
+const forgotPasswordSchema = z.object({
+  email: z.string().trim().email().max(254),
+});
+
+const otpSchema = z.object({
+  email: z.string().trim().email().max(254),
+  otp: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code'),
+});
+
+const changePasswordSchema = z.object({
+  newPassword: z.string().min(8).max(72),
+});
+
 export function authRouter(
   auth: AuthService,
   verifyGoogleToken: (idToken: string) => Promise<{ email: string; name: string }>,
@@ -44,6 +57,22 @@ export function authRouter(
     const input = googleSchema.parse(req.body);
     const identity = await verifyGoogleToken(input.idToken);
     res.json(await auth.googleLogin(identity));
+  });
+
+  router.post('/forgot-password', limiter, async (req, res) => {
+    const input = forgotPasswordSchema.parse(req.body);
+    await auth.requestPasswordReset(input.email);
+    res.json({ ok: true });
+  });
+
+  router.post('/verify-reset-otp', limiter, async (req, res) => {
+    const input = otpSchema.parse(req.body);
+    res.json(await auth.verifyPasswordResetOtp(input.email, input.otp));
+  });
+
+  router.post('/password', requireAuth(auth), async (req, res) => {
+    const input = changePasswordSchema.parse(req.body);
+    res.json({ user: await auth.changePassword(req.user!.userId, input.newPassword) });
   });
 
   router.get('/me', requireAuth(auth), async (req, res) => {
