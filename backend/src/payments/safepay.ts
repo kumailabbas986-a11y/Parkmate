@@ -115,7 +115,7 @@ export class SafepayGateway implements PaymentGateway {
       env: this.environment,
       tbt,
       tracker,
-      source: 'hosted',
+      source: 'mobile',
       redirect_url: this.redirectUrl,
       cancel_url: this.cancelUrl,
     });
