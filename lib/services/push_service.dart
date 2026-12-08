@@ -1,5 +1,6 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../screens/admin_screen.dart';
@@ -16,6 +17,9 @@ class PushService {
 
   final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
+  final FlutterLocalNotificationsPlugin _local =
+      FlutterLocalNotificationsPlugin();
+
   bool _started = false;
   String? _token;
 
@@ -26,10 +30,47 @@ class PushService {
       await Firebase.initializeApp();
       FirebaseMessaging.onBackgroundMessage(_backgroundHandler);
       await FirebaseMessaging.instance.requestPermission();
+      await _initLocalNotifications();
+      FirebaseMessaging.onMessage.listen(_showForegroundNotification);
       FirebaseMessaging.instance.onTokenRefresh.listen(_register);
       FirebaseMessaging.onMessageOpenedApp.listen(_handleOpened);
     } catch (_) {
       // Firebase is unavailable on this platform; notifications stay off.
+    }
+  }
+
+  Future<void> _initLocalNotifications() async {
+    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+    await _local.initialize(const InitializationSettings(android: android));
+    await _local
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>()
+        ?.requestNotificationsPermission();
+  }
+
+  // FCM does not show notification-payload messages while the app is in the
+  // foreground, so display them ourselves to keep the tray behaviour intact.
+  Future<void> _showForegroundNotification(RemoteMessage message) async {
+    final notification = message.notification;
+    if (notification == null) return;
+    try {
+      await _local.show(
+        DateTime.now().millisecondsSinceEpoch.remainder(1 << 31),
+        notification.title ?? 'ParkMate',
+        notification.body ?? '',
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'parkmate_updates',
+            'ParkMate updates',
+            channelDescription: 'Booking requests, decisions and payments',
+            importance: Importance.high,
+            priority: Priority.high,
+            icon: '@mipmap/ic_launcher',
+          ),
+        ),
+      );
+    } catch (_) {
+      // Display is best-effort; the in-app refresh still shows the change.
     }
   }
 
