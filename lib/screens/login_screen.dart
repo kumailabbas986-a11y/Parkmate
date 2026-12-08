@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart' show SystemChrome, SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
@@ -25,6 +27,7 @@ class _LoginScreenState extends State<LoginScreen> {
   List<String> _savedEmails = const [];
   bool _hidePassword = true;
   bool _submitting = false;
+  bool _googleSubmitting = false;
   String? _error;
 
   @override
@@ -57,7 +60,8 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _signIn() async {
-    if (_submitting || !_formKey.currentState!.validate()) return;
+    if (_submitting || _googleSubmitting) return;
+    if (!_formKey.currentState!.validate()) return;
     setState(() {
       _submitting = true;
       _error = null;
@@ -89,6 +93,59 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _signInWithGoogle() async {
+    if (_submitting || _googleSubmitting) return;
+    setState(() {
+      _googleSubmitting = true;
+      _error = null;
+    });
+    try {
+      await Firebase.initializeApp();
+      final credential = await FirebaseAuth.instance.signInWithProvider(
+        GoogleAuthProvider(),
+      );
+      final idToken = await credential.user?.getIdToken();
+      if (idToken == null) {
+        if (mounted) {
+          setState(() => _error = 'Google sign-in did not return a token.');
+        }
+        return;
+      }
+      final session = await ApiClient.instance.loginWithGoogle(idToken);
+      unawaited(PushService.instance.syncToken());
+      if (!mounted) return;
+      _useLightBackgroundStatusBar();
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        session.user.role == 'admin'
+            ? '/admin'
+            : session.user.role == 'provider'
+            ? '/provider'
+            : '/home',
+        (_) => false,
+        arguments: session.user.name,
+      );
+    } on FirebaseAuthException catch (error) {
+      if (!mounted) return;
+      if (error.code == 'canceled' || error.code == 'web-context-canceled') {
+        setState(() => _error = null);
+      } else if (error.code == 'network-request-failed') {
+        setState(() => _error = 'No internet connection. Try again.');
+      } else {
+        setState(
+          () => _error = 'Google sign-in failed. Please try again.',
+        );
+      }
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Could not sign in with Google. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _googleSubmitting = false);
     }
   }
 
@@ -366,7 +423,7 @@ class _LoginScreenState extends State<LoginScreen> {
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                onPressed: _submitting ? null : _signIn,
+                onPressed: _submitting || _googleSubmitting ? null : _signIn,
                 child: _submitting
                     ? const SizedBox(
                         width: 20,
@@ -379,6 +436,62 @@ class _LoginScreenState extends State<LoginScreen> {
                           Text('Sign in'),
                           SizedBox(width: 9),
                           Icon(Icons.arrow_forward_rounded, size: 19),
+                        ],
+                      ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                const Expanded(child: Divider(color: AppColors.border)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text(
+                    'or',
+                    style: TextStyle(
+                      color: AppColors.secondaryText.withValues(alpha: 0.9),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const Expanded(child: Divider(color: AppColors.border)),
+              ],
+            ),
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: _submitting || _googleSubmitting
+                    ? null
+                    : _signInWithGoogle,
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: AppColors.white,
+                  foregroundColor: AppColors.ink,
+                  side: const BorderSide(color: AppColors.border),
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                child: _googleSubmitting
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: const [
+                          _GoogleMark(),
+                          SizedBox(width: 10),
+                          Text(
+                            'Continue with Google',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14.5,
+                            ),
+                          ),
                         ],
                       ),
               ),
@@ -552,4 +665,52 @@ class _LoginHero extends StatelessWidget {
       ),
     );
   }
+}
+
+class _GoogleMark extends StatelessWidget {
+  const _GoogleMark();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SizedBox(
+      width: 18,
+      height: 18,
+      child: CustomPaint(painter: _GoogleMarkPainter()),
+    );
+  }
+}
+
+class _GoogleMarkPainter extends CustomPainter {
+  const _GoogleMarkPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Rect.fromLTWH(2.1, 2.1, size.width - 4.2, size.height - 4.2);
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.4
+      ..strokeCap = StrokeCap.butt;
+    void arc(Color color, double start, double sweep) {
+      canvas.drawArc(
+        rect,
+        start * 3.141592653589793 / 180,
+        sweep * 3.141592653589793 / 180,
+        false,
+        stroke..color = color,
+      );
+    }
+
+    arc(const Color(0xFF4285F4), -50, 58);
+    arc(const Color(0xFF34A853), 8, 92);
+    arc(const Color(0xFFFBBC05), 100, 88);
+    arc(const Color(0xFFEA4335), 188, 90);
+
+    canvas.drawRect(
+      Rect.fromLTWH(size.width * 0.46, size.height / 2 - 1.7, size.width * 0.4, 3.4),
+      Paint()..color = const Color(0xFF4285F4),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

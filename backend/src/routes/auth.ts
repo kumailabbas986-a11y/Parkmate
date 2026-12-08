@@ -15,7 +15,12 @@ const loginSchema = z.object({
   password: z.string().min(1).max(72),
 });
 
-export function authRouter(auth: AuthService) {
+const googleSchema = z.object({ idToken: z.string().min(20).max(8192) });
+
+export function authRouter(
+  auth: AuthService,
+  verifyGoogleToken: (idToken: string) => Promise<{ email: string; name: string }>,
+) {
   const router = Router();
   const limiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -33,6 +38,12 @@ export function authRouter(auth: AuthService) {
   router.post('/login', limiter, async (req, res) => {
     const input = loginSchema.parse(req.body);
     res.json(await auth.login(input.email, input.password));
+  });
+
+  router.post('/google', limiter, async (req, res) => {
+    const input = googleSchema.parse(req.body);
+    const identity = await verifyGoogleToken(input.idToken);
+    res.json(await auth.googleLogin(identity));
   });
 
   router.get('/me', requireAuth(auth), async (req, res) => {

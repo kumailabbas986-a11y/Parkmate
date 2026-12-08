@@ -119,6 +119,16 @@ class ApiClient {
     return _saveSession(AuthSession.fromJson(json));
   }
 
+  Future<AuthSession> loginWithGoogle(String idToken) async {
+    final json = await _request(
+      'POST',
+      '/api/auth/google',
+      auth: false,
+      body: {'idToken': idToken},
+    );
+    return _saveSession(AuthSession.fromJson(json));
+  }
+
   Future<AuthSession> register({
     required String name,
     required String email,

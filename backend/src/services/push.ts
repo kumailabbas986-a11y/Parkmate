@@ -1,6 +1,7 @@
-import { cert, getApps, initializeApp, type App } from 'firebase-admin/app';
+import type { App } from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
 import type { Repository } from '../store/types.js';
+import { getFirebaseApp } from './firebase.js';
 
 export interface PushPayload {
   title: string;
@@ -8,7 +9,6 @@ export interface PushPayload {
   data?: Record<string, string>;
 }
 
-const APP_NAME = 'parkmate-push';
 const INVALID_TOKEN_CODES = new Set([
   'messaging/registration-token-not-registered',
   'messaging/invalid-argument',
@@ -33,16 +33,9 @@ export class PushService {
   private getApp(): App | null {
     if (this.disabled) return null;
     if (this.app) return this.app;
-    try {
-      const credential = cert(JSON.parse(this.credentialsJson));
-      const existing = getApps().find((candidate) => candidate.name === APP_NAME);
-      this.app = existing ?? initializeApp({ credential }, APP_NAME);
-      return this.app;
-    } catch {
-      this.disabled = true;
-      console.error('Push notifications disabled: FIREBASE_SERVICE_ACCOUNT_JSON is not valid JSON');
-      return null;
-    }
+    this.app = getFirebaseApp(this.credentialsJson);
+    if (!this.app) this.disabled = true;
+    return this.app;
   }
 
   async toUser(userId: string, payload: PushPayload) {

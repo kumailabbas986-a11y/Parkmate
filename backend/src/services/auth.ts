@@ -94,6 +94,35 @@ export class AuthService {
     return { user: publicUser(user), token: this.signToken(user) };
   }
 
+  async googleLogin(input: { email: string; name: string }) {
+    const email = input.email.trim().toLowerCase();
+    const existing = await this.repo.findUserByEmail(email);
+    if (existing) {
+      return { user: publicUser(existing), token: this.signToken(existing) };
+    }
+    const user: User = {
+      id: randomUUID(),
+      name: input.name.trim() || email.split('@')[0],
+      email,
+      passwordHash: await bcrypt.hash(randomUUID(), 12),
+      role: 'driver',
+      university: null,
+      createdAt: new Date(),
+    };
+    try {
+      await this.repo.createUser(user);
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') {
+        const raced = await this.repo.findUserByEmail(email);
+        if (raced) {
+          return { user: publicUser(raced), token: this.signToken(raced) };
+        }
+      }
+      throw error;
+    }
+    return { user: publicUser(user), token: this.signToken(user) };
+  }
+
   verifyToken(token: string) {
     try {
       const payload = jwt.verify(token, this.jwtSecret, {

@@ -17,6 +17,7 @@ import type { Repository } from './store/types.js';
 import { AuthService } from './services/auth.js';
 import { ParkingService } from './services/parking.js';
 import { PushService } from './services/push.js';
+import { verifyGoogleIdToken } from './services/firebase.js';
 import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
 import { badgesRouter } from './routes/badges.js';
@@ -118,7 +119,12 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.use(express.json({ limit: '100kb' }));
   app.use(express.urlencoded({ extended: false, limit: '20kb' }));
 
-  app.use('/api/auth', authRouter(auth));
+  app.use(
+    '/api/auth',
+    authRouter(auth, (idToken) =>
+      verifyGoogleIdToken(config.firebaseServiceAccount, idToken),
+    ),
+  );
   app.use('/api/admin', adminRouter(repository, auth));
   app.use('/api/provider', providerRouter(repository, auth, parking));
   app.use('/api/spots', spotsRouter(repository, auth));
