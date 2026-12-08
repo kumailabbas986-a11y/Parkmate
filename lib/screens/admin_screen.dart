@@ -1522,6 +1522,8 @@ class _UsersTab extends StatelessWidget {
                     children: [
                       Text(
                         user.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: AppColors.ink,
                           fontSize: 15,
@@ -1541,6 +1543,8 @@ class _UsersTab extends StatelessWidget {
                       const SizedBox(height: 6),
                       Text(
                         'Joined ${formatDate(user.createdAt)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: AppColors.secondaryText,
                           fontSize: 11,
@@ -1549,11 +1553,14 @@ class _UsersTab extends StatelessWidget {
                     ],
                   ),
                 ),
-                _StatusChip(
-                  label: user.roleLabel,
-                  color: user.role == 'driver'
-                      ? AppColors.secondaryText
-                      : AppColors.tealDark,
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 110),
+                  child: _StatusChip(
+                    label: user.roleLabel,
+                    color: user.role == 'driver'
+                        ? AppColors.secondaryText
+                        : AppColors.tealDark,
+                  ),
                 ),
                 if (user.role != 'admin' && user.id != currentUserId) ...[
                   const SizedBox(width: 4),
@@ -2306,6 +2313,8 @@ class _StatusChip extends StatelessWidget {
       ),
       child: Text(
         label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           color: color,
           fontSize: 11,
