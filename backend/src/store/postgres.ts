@@ -190,6 +190,121 @@ export class PostgresRepository implements Repository {
     return (result.rowCount ?? 0) > 0;
   }
 
+  async getSeenTimestamps(userId: string) {
+    const result = await this.pool.query(
+      'SELECT reservations_seen_at, requests_seen_at, users_seen_at FROM users WHERE id = $1',
+      [userId],
+    );
+    const row = result.rows[0];
+    if (!row) throw new AppError(404, 'User account not found', 'USER_NOT_FOUND');
+    return {
+      reservations: new Date(String(row.reservations_seen_at)),
+      requests: new Date(String(row.requests_seen_at)),
+      users: new Date(String(row.users_seen_at)),
+    };
+  }
+
+  async countReviewedReservationsSince(userId: string, since: Date) {
+    const result = await this.pool.query(
+      `SELECT count(*)::int AS total FROM reservations
+       WHERE user_id = $1 AND reviewed_at IS NOT NULL AND reviewed_at > $2`,
+      [userId, since],
+    );
+    return Number(result.rows[0]?.total ?? 0);
+  }
+
+  async countPendingApprovalsSince(university: string, since: Date) {
+    const result = await this.pool.query(
+      `SELECT count(*)::int AS total FROM reservations r
+       JOIN parking_spots s ON s.id = r.spot_id
+       WHERE s.university = $1 AND r.status = 'pending_approval' AND r.created_at > $2`,
+      [university, since],
+    );
+    return Number(result.rows[0]?.total ?? 0);
+  }
+
+  async countNewUsersSince(since: Date) {
+    const result = await this.pool.query(
+      `SELECT count(*)::int AS total FROM users
+       WHERE role = 'driver' AND created_at > $1`,
+      [since],
+    );
+    return Number(result.rows[0]?.total ?? 0);
+  }
+
+  async markSectionSeen(
+    userId: string,
+    section: 'reservations' | 'requests' | 'users',
+  ) {
+    const columns = {
+      reservations: 'reservations_seen_at',
+      requests: 'requests_seen_at',
+      users: 'users_seen_at',
+    } as const;
+    await this.pool.query(
+      `UPDATE users SET ${columns[section]} = now() WHERE id = $1`,
+      [userId],
+    );
+  }
+
+  async addDeviceToken(userId: string, token: string, platform: string) {
+    await this.pool.query(
+      `INSERT INTO device_tokens (token, user_id, platform) VALUES ($1, $2, $3)
+       ON CONFLICT (token, user_id)
+       DO UPDATE SET updated_at = now(), platform = EXCLUDED.platform`,
+      [token, userId, platform],
+    );
+  }
+
+  async removeDeviceToken(userId: string, token: string) {
+    await this.pool.query(
+      'DELETE FROM device_tokens WHERE token = $1 AND user_id = $2',
+      [token, userId],
+    );
+  }
+
+  async listDeviceTokens(userIds: string[]) {
+    if (userIds.length === 0) return [];
+    const result = await this.pool.query(
+      'SELECT token FROM device_tokens WHERE user_id = ANY($1::uuid[])',
+      [userIds],
+    );
+    return result.rows.map((row) => String(row.token));
+  }
+
+  async removeDeviceTokens(tokens: string[]) {
+    if (tokens.length === 0) return;
+    await this.pool.query(
+      'DELETE FROM device_tokens WHERE token = ANY($1::text[])',
+      [tokens],
+    );
+  }
+
+  async listProviderUserIds(university: string) {
+    const result = await this.pool.query(
+      "SELECT id FROM users WHERE role = 'provider' AND university = $1",
+      [university],
+    );
+    return result.rows.map((row) => String(row.id));
+  }
+
+  async listReservationsExpiringBetween(after: Date, before: Date) {
+    const result = await this.pool.query(
+      `SELECT * FROM reservations
+       WHERE status = 'pending_payment' AND reminder_sent_at IS NULL
+         AND expires_at > $1 AND expires_at <= $2`,
+      [after, before],
+    );
+    return result.rows.map(reservationFromRow);
+  }
+
+  async markReminderSent(id: string) {
+    await this.pool.query(
+      'UPDATE reservations SET reminder_sent_at = now() WHERE id = $1',
+      [id],
+    );
+  }
+
   async listSpots() {
     const result = await this.pool.query('SELECT * FROM parking_spots ORDER BY created_at, id');
     return result.rows.map(spotFromRow);

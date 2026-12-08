@@ -16,6 +16,7 @@ class AuthField extends StatelessWidget {
     this.textInputAction,
     this.onFieldSubmitted,
     this.textCapitalization = TextCapitalization.none,
+    this.focusNode,
   });
 
   final String label;
@@ -29,6 +30,7 @@ class AuthField extends StatelessWidget {
   final TextInputAction? textInputAction;
   final ValueChanged<String>? onFieldSubmitted;
   final TextCapitalization textCapitalization;
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) {
@@ -46,6 +48,7 @@ class AuthField extends StatelessWidget {
         const SizedBox(height: 8),
         TextFormField(
           controller: controller,
+          focusNode: focusNode,
           validator: validator,
           keyboardType: keyboardType,
           obscureText: obscureText,

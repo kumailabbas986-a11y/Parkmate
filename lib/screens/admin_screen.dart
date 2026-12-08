@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models/admin_data.dart';
 import '../models/parking_spot.dart';
 import '../models/university.dart';
 import '../services/api_client.dart';
+import '../services/push_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/brand_mark.dart';
 
@@ -24,26 +27,111 @@ class _ConsoleScreenState extends State<ConsoleScreen>
   List<AdminPayment> _payments = const [];
   AdminOverview? _overview;
   bool _loading = true;
+  bool _refreshing = false;
+  int _requestsBadge = 0;
+  int _usersBadge = 0;
   String? _error;
+  Timer? _pollTimer;
 
   bool get _isProvider => ApiClient.instance.currentUser?.role == 'provider';
 
   String? get _providerUniversity => ApiClient.instance.currentUser?.university;
 
+  int get _badgeTabIndex => _isProvider ? 1 : 4;
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: _isProvider ? 5 : 6, vsync: this);
+    _tabController.addListener(_onTabChanged);
     _load();
+    _loadBadges();
+    _pollTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      _autoRefresh();
+    });
   }
 
   @override
   void dispose() {
+    _pollTimer?.cancel();
+    _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
     super.dispose();
   }
 
+  Future<void> _autoRefresh() async {
+    await _load(showSpinner: false);
+    if (mounted) await _loadBadges();
+  }
+
+  Future<void> _loadBadges() async {
+    try {
+      final badges = await ApiClient.instance.fetchBadges();
+      if (!mounted) return;
+      setState(() {
+        if (_isProvider) {
+          _requestsBadge = badges['requests'] ?? 0;
+        } else {
+          _usersBadge = badges['users'] ?? 0;
+        }
+      });
+      _onTabChanged();
+    } catch (_) {
+      // Keep the last known count when the silent check fails.
+    }
+  }
+
+  void _onTabChanged() {
+    if (_tabController.index != _badgeTabIndex) return;
+    if (_isProvider) {
+      if (_requestsBadge != 0) setState(() => _requestsBadge = 0);
+      _markSeen('requests');
+    } else {
+      if (_usersBadge != 0) setState(() => _usersBadge = 0);
+      _markSeen('users');
+    }
+  }
+
+  void _markSeen(String section) {
+    unawaited(
+      ApiClient.instance.markSectionSeen(section).catchError((_) {}),
+    );
+  }
+
+  Tab _tabLabel(String label, int count) {
+    if (count <= 0) return Tab(text: label);
+    return Tab(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label),
+          const SizedBox(width: 6),
+          Container(
+            constraints: const BoxConstraints(minWidth: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: const Color(0xFFE5484D),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              count > 99 ? '99+' : '$count',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 10,
+                height: 1.3,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _load({bool showSpinner = true}) async {
+    if (_refreshing) return;
+    _refreshing = true;
     if (showSpinner) {
       setState(() {
         _loading = true;
@@ -89,17 +177,19 @@ class _ConsoleScreenState extends State<ConsoleScreen>
         _error = null;
       });
     } on ApiException catch (error) {
-      if (!mounted) return;
+      if (!mounted || !showSpinner) return;
       setState(() {
         _error = error.message;
         _loading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || !showSpinner) return;
       setState(() {
         _error = 'Could not load the admin console.';
         _loading = false;
       });
+    } finally {
+      _refreshing = false;
     }
   }
 
@@ -312,6 +402,7 @@ class _ConsoleScreenState extends State<ConsoleScreen>
   }
 
   Future<void> _signOut() async {
+    await PushService.instance.unregister();
     await ApiClient.instance.logout();
     if (!mounted) return;
     Navigator.of(context).pushNamedAndRemoveUntil('/login', (_) => false);
@@ -430,11 +521,11 @@ class _ConsoleScreenState extends State<ConsoleScreen>
               padding: const EdgeInsets.symmetric(horizontal: 12),
               tabs: [
                 const Tab(text: 'Overview'),
-                if (_isProvider) const Tab(text: 'Requests'),
+                if (_isProvider) _tabLabel('Requests', _requestsBadge),
                 const Tab(text: 'Spots'),
                 const Tab(text: 'Bookings'),
                 const Tab(text: 'Payments'),
-                if (!_isProvider) const Tab(text: 'Users'),
+                if (!_isProvider) _tabLabel('Users', _usersBadge),
                 if (!_isProvider) const Tab(text: 'Providers'),
               ],
             ),

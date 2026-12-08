@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'models/app_user.dart';
@@ -6,11 +8,13 @@ import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/register_screen.dart';
 import 'services/api_client.dart';
+import 'services/push_service.dart';
 import 'theme/app_theme.dart';
 import 'widgets/brand_mark.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  unawaited(PushService.instance.start());
   runApp(const SmartParkingApp());
 }
 
@@ -60,6 +64,7 @@ class _SmartParkingAppState extends State<SmartParkingApp> {
       title: 'Smart Parking Finder',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
+      navigatorKey: PushService.instance.navigatorKey,
       initialRoute: user == null
           ? '/login'
           : user.role == 'admin'

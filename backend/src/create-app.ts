@@ -16,8 +16,11 @@ import { PostgresRepository } from './store/postgres.js';
 import type { Repository } from './store/types.js';
 import { AuthService } from './services/auth.js';
 import { ParkingService } from './services/parking.js';
+import { PushService } from './services/push.js';
 import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
+import { badgesRouter } from './routes/badges.js';
+import { devicesRouter } from './routes/devices.js';
 import { paymentsRouter, paymentReturnRouter } from './routes/payments.js';
 import { providerRouter } from './routes/provider.js';
 import { reservationsRouter } from './routes/reservations.js';
@@ -47,9 +50,11 @@ export function createApp(dependencies: AppDependencies = {}) {
       : new MemoryRepository());
   const gateway = dependencies.gateway ?? createPaymentGateway();
   const auth = new AuthService(repository, dependencies.jwtSecret ?? config.jwtSecret);
+  const push = new PushService(repository, config.firebaseServiceAccount);
   const parking = new ParkingService(repository, gateway, {
     holdMinutes: dependencies.holdMinutes ?? config.holdMinutes,
     currency: config.currency,
+    push,
   });
 
   const app = dependencies.app ?? express();
@@ -118,6 +123,8 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.use('/api/provider', providerRouter(repository, auth, parking));
   app.use('/api/spots', spotsRouter(repository, auth));
   app.use('/api/reservations', reservationsRouter(parking, auth));
+  app.use('/api/badges', badgesRouter(repository, auth, parking));
+  app.use('/api/devices', devicesRouter(repository, auth));
   app.use('/api/payments/return', paymentReturnRouter());
   app.use('/api/payments', paymentsRouter(parking, gateway, auth));
 

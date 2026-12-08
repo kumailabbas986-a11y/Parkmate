@@ -96,6 +96,11 @@ ALTER TABLE users ADD CONSTRAINT users_role_check
 
 ALTER TABLE parking_spots ADD COLUMN IF NOT EXISTS university varchar(160);
 
+-- Unread badges: when each account last viewed its "new" lists.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS reservations_seen_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE users ADD COLUMN IF NOT EXISTS requests_seen_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE users ADD COLUMN IF NOT EXISTS users_seen_at timestamptz NOT NULL DEFAULT now();
+
 ALTER TABLE reservations ADD COLUMN IF NOT EXISTS rejection_reason text;
 ALTER TABLE reservations ADD COLUMN IF NOT EXISTS reviewed_at timestamptz;
 ALTER TABLE reservations DROP CONSTRAINT IF EXISTS reservations_status_check;
@@ -140,3 +145,19 @@ ALTER TABLE parking_spots ENABLE ROW LEVEL SECURITY;
 ALTER TABLE reservations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE webhook_events ENABLE ROW LEVEL SECURITY;
+
+-- Push notifications: one row per (device token, account) pair, because a
+-- single device can stay registered for multiple accounts.
+CREATE TABLE IF NOT EXISTS device_tokens (
+  token text NOT NULL,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  platform varchar(20) NOT NULL DEFAULT 'android',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (token, user_id)
+);
+ALTER TABLE device_tokens ENABLE ROW LEVEL SECURITY;
+
+-- Driver reminders before a payment hold expires.
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS reminder_sent_at timestamptz;
+

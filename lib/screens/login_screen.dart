@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart' show SystemChrome, SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
 import '../services/api_client.dart';
+import '../services/push_service.dart';
+import '../services/saved_emails.dart';
 import '../theme/app_theme.dart';
 import '../widgets/auth_field.dart';
 
@@ -16,12 +20,37 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _emailFocus = FocusNode();
+  final _passwordFocus = FocusNode();
+  List<String> _savedEmails = const [];
   bool _hidePassword = true;
   bool _submitting = false;
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    _emailFocus.addListener(_refresh);
+    _emailController.addListener(_refresh);
+    _loadSavedEmails();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _loadSavedEmails() async {
+    final emails = await SavedEmails.load();
+    if (!mounted) return;
+    setState(() => _savedEmails = emails);
+  }
+
+  @override
   void dispose() {
+    _emailFocus.removeListener(_refresh);
+    _emailController.removeListener(_refresh);
+    _emailFocus.dispose();
+    _passwordFocus.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
@@ -38,6 +67,9 @@ class _LoginScreenState extends State<LoginScreen> {
         email: _emailController.text,
         password: _passwordController.text,
       );
+      unawaited(PushService.instance.syncToken());
+      if (!mounted) return;
+      await _promptRememberEmail(_emailController.text);
       if (!mounted) return;
       _useLightBackgroundStatusBar();
       Navigator.of(context).pushNamedAndRemoveUntil(
@@ -73,6 +105,50 @@ class _LoginScreenState extends State<LoginScreen> {
     if (value == null || value.isEmpty) return 'Enter your password';
     if (value.length < 6) return 'Use at least 6 characters';
     return null;
+  }
+
+  List<String> get _emailSuggestions {
+    final query = _emailController.text.trim().toLowerCase();
+    if (query.isEmpty) return _savedEmails;
+    return _savedEmails
+        .where(
+          (email) =>
+              email.toLowerCase() != query &&
+              email.toLowerCase().contains(query),
+        )
+        .toList();
+  }
+
+  Future<void> _promptRememberEmail(String email) async {
+    final value = email.trim();
+    if (value.isEmpty || !await SavedEmails.shouldPrompt(value)) return;
+    if (!mounted) return;
+    final remember = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remember your email?'),
+        content: Text(
+          'Save $value so you can sign in faster next time? '
+          'Your password is never saved.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('No'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Yes'),
+          ),
+        ],
+      ),
+    );
+    if (remember == true) {
+      await SavedEmails.remember(value);
+    } else if (remember == false) {
+      await SavedEmails.decline(value);
+    }
   }
 
   void _useLightBackgroundStatusBar() {
@@ -188,16 +264,68 @@ class _LoginScreenState extends State<LoginScreen> {
               label: 'Email address',
               hint: 'you@example.com',
               controller: _emailController,
+              focusNode: _emailFocus,
               icon: Icons.mail_outline_rounded,
               keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.next,
               validator: _validateEmail,
             ),
+            if (_emailFocus.hasFocus && _emailSuggestions.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                decoration: BoxDecoration(
+                  color: AppColors.white,
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Column(
+                  children: [
+                    for (final email in _emailSuggestions)
+                      InkWell(
+                        onTap: () {
+                          _emailController.text = email;
+                          _emailController.selection =
+                              TextSelection.collapsed(offset: email.length);
+                          _emailFocus.unfocus();
+                          _passwordFocus.requestFocus();
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.mail_outline_rounded,
+                                size: 18,
+                                color: AppColors.secondaryText,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  email,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: AppColors.ink,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 17),
             AuthField(
               label: 'Password',
               hint: 'Enter your password',
               controller: _passwordController,
+              focusNode: _passwordFocus,
               icon: Icons.lock_outline_rounded,
               obscureText: _hidePassword,
               textInputAction: TextInputAction.done,

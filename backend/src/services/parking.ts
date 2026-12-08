@@ -8,18 +8,87 @@ import type {
   ReservationWithSpot,
   SettlementResult,
 } from '../types.js';
+import type { PushPayload, PushService } from './push.js';
 
 const MAX_HOURS = 24;
 
 export class ParkingService {
+  private lastReminderSweep = 0;
+
   constructor(
     private readonly repo: Repository,
     private readonly gateway: PaymentGateway,
     private readonly options: {
       holdMinutes: number;
       currency: string;
+      push?: PushService;
     },
   ) {}
+
+  private notifyUser(userId: string, payload: PushPayload) {
+    void this.options.push?.toUser(userId, payload);
+  }
+
+  private notifyProviders(university: string | null | undefined, payload: PushPayload) {
+    const push = this.options.push;
+    if (!push || !university) return;
+    void (async () => {
+      try {
+        const providerIds = await this.repo.listProviderUserIds(university);
+        await push.toUsers(providerIds, payload);
+      } catch {
+        // Notifications must never break the main flow.
+      }
+    })();
+  }
+
+  private async notifyPaymentSettled(payment: Payment, reservation: Reservation) {
+    const spot = await this.repo.getSpot(reservation.spotId);
+    const amount = `Rs. ${payment.amount / 100}`;
+    this.notifyUser(reservation.userId, {
+      title: 'Payment confirmed',
+      body: `${amount} paid for ${spot?.name ?? 'your booking'}. Your spot is confirmed.`,
+      data: { type: 'reservation', reservationId: reservation.id },
+    });
+    const driver = await this.repo.findUserById(reservation.userId);
+    this.notifyProviders(spot?.university, {
+      title: 'Payment received',
+      body: `${driver?.name ?? 'A driver'} paid ${amount} for ${spot?.name ?? 'a booking'}.`,
+      data: { type: 'payment', reservationId: reservation.id },
+    });
+  }
+
+  async sendExpiryReminders(minutesBefore = 10) {
+    if (!this.options.push?.enabled) return;
+    const now = new Date();
+    const until = new Date(now.getTime() + minutesBefore * 60 * 1000);
+    const due = await this.repo.listReservationsExpiringBetween(now, until);
+    for (const reservation of due) {
+      await this.repo.markReminderSent(reservation.id);
+      const spot = await this.repo.getSpot(reservation.spotId);
+      const minutesLeft = Math.max(
+        1,
+        Math.round((reservation.expiresAt.getTime() - now.getTime()) / 60_000),
+      );
+      this.notifyUser(reservation.userId, {
+        title: 'Pay to keep your spot',
+        body: `${spot?.name ?? 'Your booking'}: hold expires in ${minutesLeft} min. Complete payment to confirm.`,
+        data: { type: 'reservation', reservationId: reservation.id },
+      });
+    }
+  }
+
+  async sendExpiryRemindersThrottled() {
+    if (!this.options.push?.enabled) return;
+    const now = Date.now();
+    if (now - this.lastReminderSweep < 60_000) return;
+    this.lastReminderSweep = now;
+    try {
+      await this.sendExpiryReminders();
+    } catch {
+      // Best-effort sweep on poll traffic; failures are ignored.
+    }
+  }
 
   async createReservation(
     userId: string,
@@ -56,6 +125,14 @@ export class ParkingService {
       totalPrice,
       expiresAt,
     });
+    if (reservation.status === 'pending_approval') {
+      const driver = await this.repo.findUserById(userId);
+      this.notifyProviders(spot.university, {
+        title: 'New booking request',
+        body: `${driver?.name ?? 'A driver'} requested ${spot.name} · ${input.hours} hr · Rs. ${totalPrice}`,
+        data: { type: 'request', reservationId: reservation.id },
+      });
+    }
     return { ...reservation, spot } satisfies ReservationWithSpot;
   }
 
@@ -84,6 +161,11 @@ export class ParkingService {
     if (!approved) {
       throw new AppError(409, 'Reservation is no longer awaiting approval', 'NOT_AWAITING_APPROVAL');
     }
+    this.notifyUser(approved.userId, {
+      title: 'Booking approved',
+      body: `Your booking at ${reservation.spot.name} is approved. Pay within ${this.options.holdMinutes} minutes to confirm.`,
+      data: { type: 'reservation', reservationId: approved.id },
+    });
     return approved;
   }
 
@@ -99,6 +181,11 @@ export class ParkingService {
     if (!rejected) {
       throw new AppError(409, 'Reservation is no longer awaiting approval', 'NOT_AWAITING_APPROVAL');
     }
+    this.notifyUser(rejected.userId, {
+      title: 'Booking declined',
+      body: `${reservation.spot.name}: ${reason}`,
+      data: { type: 'reservation', reservationId: rejected.id },
+    });
     return rejected;
   }
 
@@ -200,6 +287,7 @@ export class ParkingService {
       if (status.amount === null || status.currency === null) {
         throw new PaymentVerificationError('Gateway status did not include amount and currency');
       }
+      const wasSettled = payment.status === 'succeeded' || payment.status === 'refunded';
       let settlement = await this.repo.settlePayment(
         payment.tracker,
         status.amount,
@@ -208,6 +296,12 @@ export class ParkingService {
       );
       if (settlement.requiresRefund) {
         settlement = await this.initiateRefund(settlement.payment, settlement.reservation);
+      } else if (
+        !wasSettled &&
+        settlement.payment.status === 'succeeded' &&
+        settlement.reservation.status === 'confirmed'
+      ) {
+        await this.notifyPaymentSettled(settlement.payment, settlement.reservation);
       }
       return { ...settlement, gatewayState: status.state };
     }
@@ -259,6 +353,14 @@ export class ParkingService {
     );
     if (!cancelled) throw new AppError(404, 'Reservation not found', 'RESERVATION_NOT_FOUND');
 
+    const spot = await this.repo.getSpot(cancelled.spotId);
+    const driver = await this.repo.findUserById(userId);
+    this.notifyProviders(spot?.university, {
+      title: 'Booking cancelled',
+      body: `${driver?.name ?? 'A driver'} cancelled ${spot?.name ?? 'a booking'} · ${cancelled.hours} hr. The space was released.`,
+      data: { type: 'request', reservationId: cancelled.id },
+    });
+
     if (!paid || !payment) {
       if (payment && payment.status === 'pending') {
         payment.status = 'failed';
@@ -292,6 +394,9 @@ export class ParkingService {
       if (!status.success || amount === null || currency === null) {
         throw new AppError(502, 'Payment is not confirmed by the gateway yet', 'PAYMENT_NOT_SETTLED');
       }
+      const existing = await this.repo.findPaymentByTracker(event.tracker);
+      const wasSettled =
+        existing?.payment.status === 'succeeded' || existing?.payment.status === 'refunded';
       let settlement = await this.repo.settlePayment(
         event.tracker,
         amount,
@@ -300,6 +405,12 @@ export class ParkingService {
       );
       if (settlement.requiresRefund) {
         settlement = await this.initiateRefund(settlement.payment, settlement.reservation);
+      } else if (
+        !wasSettled &&
+        settlement.payment.status === 'succeeded' &&
+        settlement.reservation.status === 'confirmed'
+      ) {
+        await this.notifyPaymentSettled(settlement.payment, settlement.reservation);
       }
     } else if (event.type === 'payment.failed') {
       const found = await this.repo.findPaymentByTracker(event.tracker);

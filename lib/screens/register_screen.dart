@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart' show SystemChrome, SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
 import '../services/api_client.dart';
+import '../services/push_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/auth_field.dart';
 
@@ -81,6 +84,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         email: _emailController.text,
         password: _passwordController.text,
       );
+      unawaited(PushService.instance.syncToken());
       if (!mounted) return;
       _useLightBackgroundStatusBar();
       Navigator.of(context).pushNamedAndRemoveUntil(

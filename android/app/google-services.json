@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "950880398687",
+    "project_id": "parkmate-b39be",
+    "storage_bucket": "parkmate-b39be.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:950880398687:android:2df04233a78f9c679cdaea",
+        "android_client_info": {
+          "package_name": "com.example.smartparkingtry"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBoCp1Egk38B4tKmY03_aCundT363AtfUM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

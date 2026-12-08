@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models/parking_spot.dart';
@@ -18,19 +20,34 @@ class _ReservationScreenState extends State<ReservationScreen> {
   List<Reservation> _reservations = const [];
   Map<String, ParkingSpot> _spots = const {};
   bool _loading = true;
+  bool _refreshing = false;
   String? _error;
+  Timer? _pollTimer;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _pollTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      _load(silent: true);
+    });
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    if (_refreshing) return;
+    _refreshing = true;
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final reservationsFuture = ApiClient.instance.fetchReservations();
       final spotsFuture = ApiClient.instance.fetchSpots();
@@ -45,18 +62,23 @@ class _ReservationScreenState extends State<ReservationScreen> {
         }).toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt));
         _loading = false;
       });
+      unawaited(
+        ApiClient.instance.markSectionSeen('reservations').catchError((_) {}),
+      );
     } on ApiException catch (error) {
-      if (!mounted) return;
+      if (!mounted || silent) return;
       setState(() {
         _error = error.message;
         _loading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || silent) return;
       setState(() {
         _error = 'Could not load your reservations.';
         _loading = false;
       });
+    } finally {
+      _refreshing = false;
     }
   }
 

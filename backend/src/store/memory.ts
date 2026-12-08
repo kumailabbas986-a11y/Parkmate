@@ -179,6 +179,12 @@ export class MemoryRepository implements Repository {
     string,
     { eventId: string; payload: Record<string, unknown>; processed: boolean; createdAt: Date }
   >();
+  private readonly seen = new Map<
+    string,
+    { reservations: Date; requests: Date; users: Date }
+  >();
+  private readonly deviceTokens = new Map<string, Set<string>>();
+  private readonly remindersSent = new Set<string>();
 
   constructor(seed = true) {
     if (!seed) return;
@@ -196,6 +202,11 @@ export class MemoryRepository implements Repository {
 
   async createUser(user: User) {
     this.users.set(user.id, clone(user));
+    this.seen.set(user.id, {
+      reservations: new Date(),
+      requests: new Date(),
+      users: new Date(),
+    });
     return clone(user);
   }
 
@@ -221,6 +232,7 @@ export class MemoryRepository implements Repository {
 
   async deleteUser(id: string) {
     if (!this.users.delete(id)) return false;
+    this.seen.delete(id);
     for (const [reservationId, reservation] of this.reservations) {
       if (reservation.userId === id) this.reservations.delete(reservationId);
     }
@@ -230,7 +242,111 @@ export class MemoryRepository implements Repository {
     for (const spot of this.spots.values()) {
       if (spot.ownerId === id) spot.ownerId = null;
     }
+    for (const [token, owners] of this.deviceTokens) {
+      owners.delete(id);
+      if (owners.size === 0) this.deviceTokens.delete(token);
+    }
     return true;
+  }
+
+  private seenFor(userId: string) {
+    let entry = this.seen.get(userId);
+    if (!entry) {
+      entry = {
+        reservations: new Date(0),
+        requests: new Date(0),
+        users: new Date(0),
+      };
+      this.seen.set(userId, entry);
+    }
+    return entry;
+  }
+
+  async getSeenTimestamps(userId: string) {
+    const entry = this.seenFor(userId);
+    return { ...entry };
+  }
+
+  async countReviewedReservationsSince(userId: string, since: Date) {
+    return [...this.reservations.values()].filter(
+      (reservation) =>
+        reservation.userId === userId &&
+        reservation.reviewedAt !== null &&
+        reservation.reviewedAt.getTime() > since.getTime(),
+    ).length;
+  }
+
+  async countPendingApprovalsSince(university: string, since: Date) {
+    return [...this.reservations.values()].filter(
+      (reservation) =>
+        this.spots.get(reservation.spotId)?.university === university &&
+        reservation.status === 'pending_approval' &&
+        reservation.createdAt.getTime() > since.getTime(),
+    ).length;
+  }
+
+  async countNewUsersSince(since: Date) {
+    return [...this.users.values()].filter(
+      (user) =>
+        user.role === 'driver' && user.createdAt.getTime() > since.getTime(),
+    ).length;
+  }
+
+  async markSectionSeen(
+    userId: string,
+    section: 'reservations' | 'requests' | 'users',
+  ) {
+    const entry = this.seenFor(userId);
+    entry[section] = new Date();
+  }
+
+  async addDeviceToken(userId: string, token: string, _platform: string) {
+    let owners = this.deviceTokens.get(token);
+    if (!owners) {
+      owners = new Set();
+      this.deviceTokens.set(token, owners);
+    }
+    owners.add(userId);
+  }
+
+  async removeDeviceToken(userId: string, token: string) {
+    const owners = this.deviceTokens.get(token);
+    if (!owners) return;
+    owners.delete(userId);
+    if (owners.size === 0) this.deviceTokens.delete(token);
+  }
+
+  async listDeviceTokens(userIds: string[]) {
+    const wanted = new Set(userIds);
+    return [...this.deviceTokens.entries()]
+      .filter(([, owners]) => [...owners].some((id) => wanted.has(id)))
+      .map(([token]) => token);
+  }
+
+  async removeDeviceTokens(tokens: string[]) {
+    for (const token of tokens) this.deviceTokens.delete(token);
+  }
+
+  async listProviderUserIds(university: string) {
+    return [...this.users.values()]
+      .filter((user) => user.role === 'provider' && user.university === university)
+      .map((user) => user.id);
+  }
+
+  async listReservationsExpiringBetween(after: Date, before: Date) {
+    return clone(
+      [...this.reservations.values()].filter(
+        (reservation) =>
+          reservation.status === 'pending_payment' &&
+          !this.remindersSent.has(reservation.id) &&
+          reservation.expiresAt.getTime() > after.getTime() &&
+          reservation.expiresAt.getTime() <= before.getTime(),
+      ),
+    );
+  }
+
+  async markReminderSent(id: string) {
+    this.remindersSent.add(id);
   }
 
   async listSpots() {

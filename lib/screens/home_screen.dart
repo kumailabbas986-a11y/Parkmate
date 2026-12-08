@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/parking_spot.dart';
 import '../services/api_client.dart';
+import '../services/push_service.dart';
 import '../theme/app_theme.dart';
 import 'parking_spot_details_screen.dart';
 import 'reservation_screen.dart';
@@ -20,6 +23,10 @@ class _HomeScreenState extends State<HomeScreen> {
   final _searchController = TextEditingController();
   List<ParkingSpot> _spots = const [];
   bool _loading = true;
+  bool _spotsLoading = false;
+  bool _badgeLoading = false;
+  int _reservationBadge = 0;
+  Timer? _pollTimer;
   String? _error;
   String _selectedFilter = 'All';
 
@@ -34,15 +41,50 @@ class _HomeScreenState extends State<HomeScreen> {
       _loading = false;
     }
     _loadSpots(silent: _spots.isNotEmpty);
+    _loadBadges();
+    _pollTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      _autoRefresh();
+    });
   }
 
   @override
   void dispose() {
+    _pollTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
+  Future<void> _autoRefresh() async {
+    if (_spotsLoading) return;
+    await _loadSpots(silent: true);
+    if (mounted) await _loadBadges();
+  }
+
+  Future<void> _loadBadges() async {
+    if (_badgeLoading) return;
+    _badgeLoading = true;
+    try {
+      final badges = await ApiClient.instance.fetchBadges();
+      if (!mounted) return;
+      setState(() => _reservationBadge = badges['reservations'] ?? 0);
+    } catch (_) {
+      // Keep the last known count when the silent check fails.
+    } finally {
+      _badgeLoading = false;
+    }
+  }
+
+  Future<void> _markSeen(String section) async {
+    try {
+      await ApiClient.instance.markSectionSeen(section);
+    } catch (_) {
+      // A failed mark just means the badge may linger; the next open clears it.
+    }
+  }
+
   Future<void> _loadSpots({bool silent = false}) async {
+    if (_spotsLoading) return;
+    _spotsLoading = true;
     if (!silent) {
       setState(() {
         _loading = true;
@@ -59,16 +101,20 @@ class _HomeScreenState extends State<HomeScreen> {
       });
     } on ApiException catch (error) {
       if (!mounted) return;
+      if (silent) return;
       setState(() {
         _error = error.message;
         _loading = false;
       });
     } catch (_) {
       if (!mounted) return;
+      if (silent) return;
       setState(() {
         _error = 'Could not load parking spots.';
         _loading = false;
       });
+    } finally {
+      _spotsLoading = false;
     }
   }
 
@@ -116,13 +162,19 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _openReservations() async {
+    setState(() => _reservationBadge = 0);
+    await _markSeen('reservations');
+    if (!mounted) return;
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(builder: (_) => const ReservationScreen()),
     );
-    if (mounted) _loadSpots(silent: true);
+    if (!mounted) return;
+    await _loadSpots(silent: true);
+    if (mounted) await _loadBadges();
   }
 
   Future<void> _signOut() async {
+    await PushService.instance.unregister();
     await ApiClient.instance.logout();
     if (!mounted) return;
     Navigator.of(context).pushNamedAndRemoveUntil('/login', (_) => false);
@@ -145,6 +197,7 @@ class _HomeScreenState extends State<HomeScreen> {
               userName: _firstName,
               onReservations: _openReservations,
               onSignOut: _signOut,
+              reservationBadge: _reservationBadge,
             ),
             Expanded(
               child: RefreshIndicator(
@@ -293,11 +346,13 @@ class _HomeHero extends StatelessWidget {
     required this.userName,
     required this.onReservations,
     required this.onSignOut,
+    required this.reservationBadge,
   });
 
   final String userName;
   final VoidCallback onReservations;
   final VoidCallback onSignOut;
+  final int reservationBadge;
 
   @override
   Widget build(BuildContext context) {
@@ -382,47 +437,82 @@ class _HomeHero extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Material(
-                        color: Colors.white.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(14),
-                        child: InkWell(
-                          onTap: onReservations,
-                          borderRadius: BorderRadius.circular(14),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(6, 6, 12, 6),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 22,
-                                  height: 22,
-                                  alignment: Alignment.center,
-                                  decoration: const BoxDecoration(
-                                    color: Colors.white,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const Text(
-                                    'R',
-                                    style: TextStyle(
-                                      color: AppColors.tealDark,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w900,
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Material(
+                            color: Colors.white.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(14),
+                            child: InkWell(
+                              onTap: onReservations,
+                              borderRadius: BorderRadius.circular(14),
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(6, 6, 12, 6),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 22,
+                                      height: 22,
+                                      alignment: Alignment.center,
+                                      decoration: const BoxDecoration(
+                                        color: Colors.white,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Text(
+                                        'R',
+                                        style: TextStyle(
+                                          color: AppColors.tealDark,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
                                     ),
-                                  ),
+                                    const SizedBox(width: 7),
+                                    const Text(
+                                      'Reservations',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(width: 7),
-                                const Text(
-                                  'Reservations',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
                           ),
-                        ),
+                          if (reservationBadge > 0)
+                            Positioned(
+                              top: -7,
+                              right: -7,
+                              child: Container(
+                                constraints: const BoxConstraints(minWidth: 18),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 2,
+                                ),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE5484D),
+                                  borderRadius: BorderRadius.circular(9),
+                                  border: Border.all(
+                                    color: AppColors.tealDark,
+                                    width: 1.5,
+                                  ),
+                                ),
+                                child: Text(
+                                  reservationBadge > 99 ? '99+' : '$reservationBadge',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 9,
+                                    height: 1.2,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                       const SizedBox(width: 8),
                       Material(

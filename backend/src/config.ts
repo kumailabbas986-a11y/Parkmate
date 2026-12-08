@@ -20,6 +20,7 @@ export const config = {
   holdMinutes: Number(process.env.HOLD_MINUTES ?? 15),
   currency: process.env.CURRENCY ?? 'PKR',
   paymentProvider: process.env.PAYMENT_PROVIDER ?? 'mock',
+  firebaseServiceAccount: process.env.FIREBASE_SERVICE_ACCOUNT_JSON ?? '',
   safepay: {
     secretKey: process.env.SAFEPAY_SECRET_KEY ?? '',
     apiKey: process.env.SAFEPAY_API_KEY ?? '',

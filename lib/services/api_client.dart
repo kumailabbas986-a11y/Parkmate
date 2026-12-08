@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/admin_data.dart';
@@ -79,9 +78,6 @@ class ApiClient {
 
   static final ApiClient instance = ApiClient._();
 
-  static const _storage = FlutterSecureStorage();
-  static const _tokenKey = 'parkmate_auth_token';
-
   final _http = http.Client();
   String? _token;
   AppUser? _currentUser;
@@ -91,15 +87,11 @@ class ApiClient {
 
   List<ParkingSpot>? get cachedSpots => _spotsCache;
 
+  // The token lives only in memory, so a fresh app launch always starts at
+  // the login screen while backgrounding keeps the session alive.
   Future<AppUser?> restoreSession() async {
-    String? token;
-    try {
-      token = await _storage.read(key: _tokenKey);
-    } catch (_) {
-      return null;
-    }
+    final token = _token;
     if (token == null || token.isEmpty) return null;
-    _token = token;
     try {
       final json = await _request('GET', '/api/auth/me', auth: true);
       _currentUser = AppUser.fromJson(json['user'] as Map<String, dynamic>);
@@ -395,17 +387,50 @@ class ApiClient {
     await _clearSession();
   }
 
+  Future<Map<String, int>> fetchBadges() async {
+    final json = await _request('GET', '/api/badges', auth: true);
+    final badges = json['badges'] as Map<String, dynamic>? ?? const {};
+    return badges.map(
+      (key, value) => MapEntry(key, (value as num?)?.toInt() ?? 0),
+    );
+  }
+
+  Future<void> markSectionSeen(String section) async {
+    await _request(
+      'POST',
+      '/api/badges/seen',
+      auth: true,
+      body: {'section': section},
+    );
+  }
+
+  Future<void> registerDevice(String token) async {
+    await _request(
+      'POST',
+      '/api/devices',
+      auth: true,
+      body: {'token': token, 'platform': 'android'},
+    );
+  }
+
+  Future<void> unregisterDevice(String token) async {
+    await _request(
+      'POST',
+      '/api/devices/unregister',
+      auth: true,
+      body: {'token': token},
+    );
+  }
+
   Future<AuthSession> _saveSession(AuthSession session) async {
     _token = session.token;
     _currentUser = session.user;
-    await _storage.write(key: _tokenKey, value: session.token);
     return session;
   }
 
   Future<void> _clearSession() async {
     _token = null;
     _currentUser = null;
-    await _storage.delete(key: _tokenKey);
   }
 
   Future<Map<String, dynamic>> _request(

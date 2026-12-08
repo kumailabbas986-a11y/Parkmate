@@ -19,6 +19,28 @@ export interface Repository {
   listUsers(): Promise<User[]>;
   deleteUser(id: string): Promise<boolean>;
 
+  getSeenTimestamps(
+    userId: string,
+  ): Promise<{ reservations: Date; requests: Date; users: Date }>;
+  countReviewedReservationsSince(userId: string, since: Date): Promise<number>;
+  countPendingApprovalsSince(university: string, since: Date): Promise<number>;
+  countNewUsersSince(since: Date): Promise<number>;
+  markSectionSeen(
+    userId: string,
+    section: 'reservations' | 'requests' | 'users',
+  ): Promise<void>;
+
+  addDeviceToken(userId: string, token: string, platform: string): Promise<void>;
+  removeDeviceToken(userId: string, token: string): Promise<void>;
+  listDeviceTokens(userIds: string[]): Promise<string[]>;
+  removeDeviceTokens(tokens: string[]): Promise<void>;
+  listProviderUserIds(university: string): Promise<string[]>;
+  listReservationsExpiringBetween(
+    after: Date,
+    before: Date,
+  ): Promise<Reservation[]>;
+  markReminderSent(id: string): Promise<void>;
+
   listSpots(): Promise<ParkingSpot[]>;
   listSpotsByUniversity(university: string): Promise<ParkingSpot[]>;
   getSpot(id: string): Promise<ParkingSpot | null>;
