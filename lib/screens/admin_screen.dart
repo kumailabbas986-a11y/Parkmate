@@ -1436,12 +1436,13 @@ class _UsersTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final accounts = users.where((user) => user.role != 'provider').toList();
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(22, 20, 22, 28),
-        itemCount: users.length + 1,
+        itemCount: accounts.length + 1,
         separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, index) {
           if (index == 0) {
@@ -1458,7 +1459,7 @@ class _UsersTab extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '${users.length} registered accounts',
+                  '${accounts.length} registered accounts',
                   style: const TextStyle(
                     color: AppColors.secondaryText,
                     fontSize: 13,
@@ -1468,7 +1469,7 @@ class _UsersTab extends StatelessWidget {
               ],
             );
           }
-          final user = users[index - 1];
+          final user = accounts[index - 1];
           return Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
