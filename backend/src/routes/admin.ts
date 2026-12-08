@@ -5,14 +5,6 @@ import type { AuthService } from '../services/auth.js';
 import type { Repository } from '../store/types.js';
 import { adminPayment, publicUser } from '../serializers.js';
 import { requireAdmin, requireAuth } from './auth-middleware.js';
-import { universitySchema } from './spots.js';
-
-const providerSchema = z.object({
-  name: z.string().trim().min(2).max(120),
-  email: z.string().trim().email().max(254),
-  password: z.string().min(8).max(72),
-  university: universitySchema,
-});
 
 const idSchema = z.string().uuid();
 
@@ -76,12 +68,6 @@ export function adminRouter(repo: Repository, auth: AuthService) {
     res.json({
       providers: users.filter((user) => user.role === 'provider').map(publicUser),
     });
-  });
-
-  router.post('/providers', async (req, res) => {
-    const input = providerSchema.parse(req.body);
-    const provider = await auth.createProvider(input);
-    res.status(201).json({ provider });
   });
 
   router.get('/reservations', async (_req, res) => {

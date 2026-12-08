@@ -109,11 +109,7 @@ class _ReservationScreenState extends State<ReservationScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Cancel reservation?'),
-        content: Text(
-          reservation.paymentStatus == 'paid'
-              ? 'Your payment will be refunded and the parking space released.'
-              : 'The parking space will be released.',
-        ),
+        content: const Text('The parking space will be released.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -128,15 +124,11 @@ class _ReservationScreenState extends State<ReservationScreen> {
     );
     if (confirmed != true || !mounted) return;
     try {
-      final updated = await ApiClient.instance.cancelReservation(
-        reservation.id,
-      );
+      await ApiClient.instance.cancelReservation(reservation.id);
       if (!mounted) return;
-      final message = updated.paymentStatus == 'refund_pending'
-          ? 'Reservation cancelled. Your refund is being processed.'
-          : 'Reservation cancelled.';
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Reservation cancelled.')),
+      );
       _load();
     } on ApiException catch (error) {
       if (!mounted) return;
@@ -354,15 +346,6 @@ class _ReservationCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (reservation.paymentStatus == 'refund_pending')
-                      const Text(
-                        'Refund pending',
-                        style: TextStyle(
-                          color: AppColors.orange,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
                   ],
                 ),
               ),
@@ -440,10 +423,7 @@ class _ReservationCard extends StatelessWidget {
         reservation.rejectionReason == null
             ? 'The campus provider declined this request.'
             : 'Declined: ${reservation.rejectionReason}',
-      'cancelled' =>
-        reservation.paymentStatus == 'refund_pending'
-            ? 'Reservation cancelled. The refund is being processed.'
-            : 'This reservation was cancelled.',
+      'cancelled' => 'This reservation was cancelled.',
       'expired' => 'The payment hold expired and the space was released.',
       'completed' => 'This parking session has been completed.',
       _ => reservation.statusLabel,

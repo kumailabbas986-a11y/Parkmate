@@ -51,8 +51,6 @@ class Reservation {
     return switch (paymentStatus) {
       'paid' => 'Paid',
       'unpaid' => 'Unpaid',
-      'refund_pending' => 'Refund pending',
-      'refunded' => 'Refunded',
       _ => paymentStatus,
     };
   }

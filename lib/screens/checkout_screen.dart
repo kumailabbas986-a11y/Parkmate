@@ -176,9 +176,7 @@ class _CheckoutScreenState extends State<CheckoutScreen>
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Cancel reservation?'),
-        content: const Text(
-          'The parking space will be released. Any completed payment is refunded.',
-        ),
+        content: const Text('The parking space will be released.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),

@@ -205,13 +205,6 @@ class _ConsoleScreenState extends State<ConsoleScreen>
     if (saved == true) await _load(showSpinner: false);
   }
 
-  Future<void> _openProviderForm() async {
-    final created = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(builder: (_) => const ProviderFormScreen()),
-    );
-    if (created == true) await _load(showSpinner: false);
-  }
-
   Future<void> _approve(AdminBooking booking) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -576,7 +569,6 @@ class _ConsoleScreenState extends State<ConsoleScreen>
                         if (!_isProvider)
                           _ProvidersTab(
                             providers: _providers,
-                            onAdd: _openProviderForm,
                             onRefresh: _load,
                           ),
                       ],
@@ -980,12 +972,10 @@ class _RequestsTab extends StatelessWidget {
 class _ProvidersTab extends StatelessWidget {
   const _ProvidersTab({
     required this.providers,
-    required this.onAdd,
     required this.onRefresh,
   });
 
   final List<AdminUser> providers;
-  final VoidCallback onAdd;
   final Future<void> Function() onRefresh;
 
   @override
@@ -1002,27 +992,13 @@ class _ProvidersTab extends StatelessWidget {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Campus providers',
-                        style: TextStyle(
-                          color: AppColors.ink,
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                    FilledButton.icon(
-                      onPressed: onAdd,
-                      icon: const Icon(
-                        Icons.person_add_alt_1_rounded,
-                        size: 18,
-                      ),
-                      label: const Text('Add'),
-                    ),
-                  ],
+                const Text(
+                  'Campus providers',
+                  style: TextStyle(
+                    color: AppColors.ink,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 Text(
@@ -1251,7 +1227,9 @@ class _BookingCard extends StatelessWidget {
                 icon: Icons.payments_outlined,
                 text: 'Rs. ${reservation.totalPrice}',
               ),
-              if (detailed)
+              if (detailed &&
+                  reservation.paymentStatus != 'refund_pending' &&
+                  reservation.paymentStatus != 'refunded')
                 _MetaText(
                   icon: Icons.credit_card_rounded,
                   text: reservation.paymentLabel,
@@ -1416,7 +1394,9 @@ class _PaymentsTab extends StatelessWidget {
                   spacing: 8,
                   runSpacing: 6,
                   children: [
-                    _StatusChip(label: payment.statusLabel, color: color),
+                    if (payment.status != 'refund_pending' &&
+                        payment.status != 'refunded')
+                      _StatusChip(label: payment.statusLabel, color: color),
                     _StatusChip(
                       label: payment.reservationLabel,
                       color: AppColors.secondaryText,
@@ -2054,202 +2034,6 @@ class _AdminSpotFormScreenState extends State<AdminSpotFormScreen> {
   }
 }
 
-class ProviderFormScreen extends StatefulWidget {
-  const ProviderFormScreen({super.key});
-
-  @override
-  State<ProviderFormScreen> createState() => _ProviderFormScreenState();
-}
-
-class _ProviderFormScreenState extends State<ProviderFormScreen> {
-  final _formKey = GlobalKey<FormState>();
-  final _name = TextEditingController();
-  final _email = TextEditingController();
-  final _password = TextEditingController();
-  String? _university;
-  String? _universityError;
-  bool _hidePassword = true;
-  bool _saving = false;
-
-  @override
-  void dispose() {
-    _name.dispose();
-    _email.dispose();
-    _password.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    if (_university == null) {
-      setState(() => _universityError = 'Choose the provider campus.');
-      return;
-    }
-    if (!_formKey.currentState!.validate() || _saving) return;
-    setState(() => _saving = true);
-    try {
-      await ApiClient.instance.createProviderAccount(
-        name: _name.text,
-        email: _email.text,
-        password: _password.text,
-        university: _university!,
-      );
-      if (!mounted) return;
-      Navigator.of(context).pop(true);
-    } on ApiException catch (error) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.message)));
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not create this provider.')),
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Add campus provider')),
-      body: SafeArea(
-        child: Form(
-          key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(22, 18, 22, 30),
-            children: [
-              const _SectionLabel('Provider details'),
-              TextFormField(
-                controller: _name,
-                decoration: const InputDecoration(
-                  labelText: 'Full name',
-                  hintText: 'e.g. CUST Parking Office',
-                ),
-                validator: (value) => (value ?? '').trim().length < 2
-                    ? 'Name must be at least 2 characters'
-                    : null,
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _email,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(
-                  labelText: 'Email',
-                  hintText: 'cust.provider@parkmate.pk',
-                ),
-                validator: (value) {
-                  final email = (value ?? '').trim();
-                  if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
-                    return 'Enter a valid email address';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _password,
-                obscureText: _hidePassword,
-                decoration: InputDecoration(
-                  labelText: 'Temporary password',
-                  hintText: 'At least 8 characters',
-                  suffixIcon: IconButton(
-                    tooltip: _hidePassword ? 'Show password' : 'Hide password',
-                    onPressed: () =>
-                        setState(() => _hidePassword = !_hidePassword),
-                    icon: Icon(
-                      _hidePassword
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                      size: 20,
-                    ),
-                  ),
-                ),
-                validator: (value) => (value ?? '').length < 8
-                    ? 'Use at least 8 characters'
-                    : null,
-              ),
-              const SizedBox(height: 20),
-              const _SectionLabel('Campus'),
-              const Padding(
-                padding: EdgeInsets.only(bottom: 10),
-                child: Text(
-                  'Bookings for this campus will be sent to this provider.',
-                  style: TextStyle(
-                    color: AppColors.secondaryText,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final university in universities)
-                    ChoiceChip(
-                      label: Text(university),
-                      selected: _university == university,
-                      showCheckmark: false,
-                      onSelected: (_) => setState(() {
-                        _university = university;
-                        _universityError = null;
-                      }),
-                      backgroundColor: AppColors.white,
-                      selectedColor: AppColors.teal,
-                      labelStyle: TextStyle(
-                        color: _university == university
-                            ? AppColors.white
-                            : AppColors.ink,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      side: BorderSide(
-                        color: _university == university
-                            ? AppColors.teal
-                            : AppColors.border,
-                      ),
-                      shape: const StadiumBorder(),
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                ],
-              ),
-              if (_universityError != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    _universityError!,
-                    style: const TextStyle(
-                      color: Color(0xFFB5473F),
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 22),
-              FilledButton(
-                onPressed: _saving ? null : _save,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(52),
-                ),
-                child: _saving
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.4,
-                          color: AppColors.white,
-                        ),
-                      )
-                    : const Text('Create provider account'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _MetricCard extends StatelessWidget {
   const _MetricCard({
     required this.icon,
@@ -2491,7 +2275,6 @@ Color paymentStatusColor(String status) {
     'succeeded' => AppColors.tealDark,
     'pending' => AppColors.orange,
     'failed' => AppColors.orange,
-    'refund_pending' || 'refunded' => AppColors.secondaryText,
     _ => AppColors.secondaryText,
   };
 }

@@ -42,11 +42,7 @@ class _ReservationDetailsScreenState extends State<ReservationDetailsScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Cancel reservation?'),
-        content: Text(
-          _reservation.paymentStatus == 'paid'
-              ? 'Your payment will be refunded and the parking space released.'
-              : 'The parking space will be released.',
-        ),
+        content: const Text('The parking space will be released.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -62,15 +58,11 @@ class _ReservationDetailsScreenState extends State<ReservationDetailsScreen> {
     if (confirmed != true || !mounted) return;
     setState(() => _busy = true);
     try {
-      final updated = await ApiClient.instance.cancelReservation(
-        _reservation.id,
-      );
+      await ApiClient.instance.cancelReservation(_reservation.id);
       if (!mounted) return;
-      final message = updated.paymentStatus == 'refund_pending'
-          ? 'Reservation cancelled. Your refund is being processed.'
-          : 'Reservation cancelled.';
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Reservation cancelled.')),
+      );
       Navigator.of(context).pop(true);
     } on ApiException catch (error) {
       if (!mounted) return;
@@ -245,11 +237,13 @@ class _ReservationDetailsScreenState extends State<ReservationDetailsScreen> {
                   label: 'Total price',
                   value: 'Rs. ${reservation.totalPrice}',
                 ),
-                _InfoRow(
-                  icon: Icons.receipt_long_rounded,
-                  label: 'Payment',
-                  value: reservation.paymentLabel,
-                ),
+                if (reservation.paymentStatus != 'refund_pending' &&
+                    reservation.paymentStatus != 'refunded')
+                  _InfoRow(
+                    icon: Icons.receipt_long_rounded,
+                    label: 'Payment',
+                    value: reservation.paymentLabel,
+                  ),
                 _InfoRow(
                   icon: Icons.calendar_today_rounded,
                   label: 'Booked on',
@@ -366,10 +360,7 @@ class _ReservationDetailsScreenState extends State<ReservationDetailsScreen> {
             ? 'The campus provider declined this request.'
             : 'The campus provider declined this request: '
                   '${reservation.rejectionReason}',
-      'cancelled' =>
-        reservation.paymentStatus == 'refund_pending'
-            ? 'Reservation cancelled. The refund is being processed.'
-            : 'This reservation was cancelled.',
+      'cancelled' => 'This reservation was cancelled.',
       'expired' => 'The payment hold expired and the space was released.',
       'completed' => 'This parking session has been completed.',
       _ => reservation.statusLabel,

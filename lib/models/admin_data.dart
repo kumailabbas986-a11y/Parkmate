@@ -140,8 +140,6 @@ class AdminPayment {
       'succeeded' => 'Paid',
       'pending' => 'Pending',
       'failed' => 'Failed',
-      'refund_pending' => 'Refund pending',
-      'refunded' => 'Refunded',
       _ => status,
     };
   }

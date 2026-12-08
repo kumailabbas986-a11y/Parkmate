@@ -228,26 +228,6 @@ class ApiClient {
     await _request('DELETE', '/api/admin/users/$id', auth: true);
   }
 
-  Future<AdminUser> createProviderAccount({
-    required String name,
-    required String email,
-    required String password,
-    required String university,
-  }) async {
-    final json = await _request(
-      'POST',
-      '/api/admin/providers',
-      auth: true,
-      body: {
-        'name': name.trim(),
-        'email': email.trim(),
-        'password': password,
-        'university': university,
-      },
-    );
-    return AdminUser.fromJson(json['provider'] as Map<String, dynamic>);
-  }
-
   Future<List<ParkingSpot>> fetchProviderSpots() async {
     final json = await _request('GET', '/api/provider/spots', auth: true);
     final spots = json['spots'] as List<dynamic>? ?? const [];
